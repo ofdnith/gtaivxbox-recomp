@@ -36,3 +36,7 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   macOS 26.5: os cabeçalhos do LLVM 23 chamam `__from_chars_floating_point`, que a libc++ do
   sistema não exporta, e o teste `CheckMacOSToolchain.cmake` do LibertyRecomp falha. Correção:
   linkar com a libc++ do próprio Homebrew LLVM (`-L$(brew --prefix llvm)/lib/c++` + rpath).
+- **O LibertyRecomp não versiona alguns `.py` que o próprio build usa** (o `.gitignore` dele tem
+  `*.py`). No Mac faltou `glue/rexglue-sdk-main/tools/compile_metal_library.py` → patch 0001.
+  Os outros ausentes (`check_diagnostics_gates.py`, `derive_title_profile_contract.py` etc.) só
+  entram nos testes, que ficam desligados no Mac.

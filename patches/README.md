@@ -15,4 +15,8 @@ Patches que não são nossos (aplicados mas não guardados aqui):
 - os do próprio LibertyRecomp (`cmake/dependency-patches/`), via `tools/patches_upstream.py`;
 - `docs/rexglue-sdk-gta4.patch` do port de luisxl15, aplicado no rexglue-skate3.
 
-Ainda não há patches nossos (M0).
+## Nossos patches
+
+| Patch | Por quê |
+|---|---|
+| `libertyrecomp/0001-compile-metal-library-ausente.patch` | O CMake do SDK chama `tools/compile_metal_library.py`, mas o `.gitignore` do LibertyRecomp (`*.py`) deixou o arquivo fora do repositório. Script reescrito por nós: compila um `.metal` com `xcrun metal`/`metallib` e gera o cabeçalho com o array de bytes. |
