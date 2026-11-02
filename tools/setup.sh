@@ -52,7 +52,8 @@ prerequisitos() {
     versao_ok "$mac" 26.0 || echo "AVISO: o app do LibertyRecomp exige macOS 26; aqui só os recompiladores serão testados"
     command -v brew >/dev/null || { echo "falta o Homebrew (https://brew.sh)"; exit 1; }
     local faltam=""
-    for p in cmake ninja pkg-config llvm; do brew list "$p" >/dev/null 2>&1 || faltam="$faltam $p"; done
+    # Lista do docs/BUILDING.md do LibertyRecomp + spirv-cross/glslang (passes Metal do SDK)
+    for p in cmake ninja pkg-config llvm openssl@3 vulkan-loader spirv-cross glslang spirv-tools; do brew list "$p" >/dev/null 2>&1 || faltam="$faltam $p"; done
     [ -z "$faltam" ] || brew install $faltam
   fi
   compilador
@@ -103,7 +104,10 @@ baixar_tudo() {
   echo "PROGRESSO 1/4"
   # Só o SDK rexglue embutido (recompilador + runtime). No Mac, também o MoltenVK que o app empacota.
   # O resto (LLVM, PS4, Switch, DLSS, FidelityFX, ghidra...) não é usado.
-  if [ "$SO" = darwin ]; then submodulos libertyrecomp '^glue/rexglue-sdk-main/thirdparty/' '^thirdparty/MoltenVK/'
+  # No Mac, também XenosRecomp (com os submódulos dele: dxc-bin etc.), exigido pelo SDK ao montar os passes Metal.
+  if [ "$SO" = darwin ]; then
+    submodulos libertyrecomp '^glue/rexglue-sdk-main/thirdparty/' '^thirdparty/MoltenVK/' '^tools/XenosRecomp$'
+    submodulos libertyrecomp/tools/XenosRecomp '.'
   else submodulos libertyrecomp '^glue/rexglue-sdk-main/thirdparty/'; fi
   echo "PROGRESSO 2/4"; baixar gta4-rexglue "$PORT_URL" "$PORT_COMMIT"
   echo "PROGRESSO 3/4"; baixar rexglue-skate3 "$SKATE_URL" "$SKATE_COMMIT"; submodulos rexglue-skate3 '.'
@@ -134,7 +138,17 @@ compilar() {  # compilar <fonte> <build> <alvos...>
     -DREXGLUE_BUILD_TESTS=ON -DREXGLUE_ENABLE_TRACY=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5
   cmake --build "$out" -j "$JOBS" --target "$@"
 }
-compilar_lr()    { compilar "$TP/libertyrecomp/glue/rexglue-sdk-main" "$BUILD/lr-rexglue" rexglue unit_tests; }
+compilar_lr() {
+  if [ "$SO" = darwin ]; then
+    # No Mac o SDK só configura dentro do projeto do LibertyRecomp (usa LIBERTY_RECOMP_WORKSPACE_ROOT):
+    # preset oficial macos-release (Homebrew LLVM, alvo macOS 26), pasta de build nossa.
+    compilador; build_no_lugar "$BUILD/lr-rexglue"
+    (cd "$TP/libertyrecomp" && cmake --preset macos-release -B "$BUILD/lr-rexglue")
+    cmake --build "$BUILD/lr-rexglue" -j "$JOBS" --target rexglue
+  else
+    compilar "$TP/libertyrecomp/glue/rexglue-sdk-main" "$BUILD/lr-rexglue" rexglue unit_tests
+  fi
+}
 compilar_skate() { compilar "$TP/rexglue-skate3" "$BUILD/skate3-rexglue" rexglue; }
 
 achar() { find "$1" -type f -name "$2" -perm -u+x 2>/dev/null | head -1; }

@@ -26,3 +26,9 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   O build fica no macOS (Homebrew LLVM).
 - **A VM não tem credencial do GitHub** (repositório privado). Commit/push saem da nuvem do Claude;
   a pasta do Mac é sincronizada com `git bundle`, e o mantenedor usa o git do próprio Mac.
+- **No Mac o SDK do LibertyRecomp não configura sozinho.** Exige `spirv-cross` e `glslangValidator`
+  (Homebrew), o `tools/XenosRecomp` com submódulos (dxc-bin) e a variável
+  `LIBERTY_RECOMP_WORKSPACE_ROOT`, que só o projeto de cima define. Por isso no Mac o `setup.sh`
+  usa o preset `macos-release` do LibertyRecomp e compila o alvo `rexglue`.
+- **O `device_commit_files` pode entregar uma versão antiga se o arquivo de saída tiver o mesmo
+  nome.** Para sincronizar a pasta do Mac, usar um nome de bundle novo a cada vez.
