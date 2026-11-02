@@ -21,3 +21,8 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   que compila.
 - **Ambiente de nuvem do Claude bloqueia compilar código baixado.** O M0 tem que rodar no Mac
   (`build.command`) ou com autorização explícita do mantenedor.
+- **A VM Linux do Mac não compila os SDKs rexglue:** Ubuntu 22.04 com gcc 11, sem clang ≥ 18 e
+  sem root (sudo bloqueado). cmake/ninja entram por `pip install --user`, mas o compilador não.
+  O build fica no macOS (Homebrew LLVM).
+- **A VM não tem credencial do GitHub** (repositório privado). Commit/push saem da nuvem do Claude;
+  a pasta do Mac é sincronizada com `git bundle`, e o mantenedor usa o git do próprio Mac.

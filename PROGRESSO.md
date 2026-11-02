@@ -34,4 +34,12 @@ Formato: data · marco · o que mudou · prova · pendências · próximo passo.
 - Saber a versão do macOS do Mac e a memória (8/16/24 GB).
 - Registrar aqui a decisão de base com o resultado das duas compilações.
 
-**Próximo passo:** duplo clique em `build.command` no Mac.
+- A pasta do Mac virou clone do repositório (`origin` = GitHub). A VM do Claude não tem credencial
+  do GitHub: o Claude faz commit e push pela nuvem e sincroniza a pasta com um `git bundle`; o
+  mantenedor faz `git pull`/`git push` pelo Terminal do Mac.
+- Tentativas de compilar fora da nuvem (VM do Mac: sem clang ≥ 18 e sem root; duplo clique no
+  `build.command` pelo Finder) também foram barradas pela proteção do Claude. O primeiro build
+  precisa ser disparado pelo mantenedor.
+
+**Próximo passo:** o mantenedor dá duplo clique em `build.command` no Mac; o Claude lê os logs em
+`local/logs/` e fecha o M0.
