@@ -40,3 +40,7 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   `*.py`). No Mac faltou `glue/rexglue-sdk-main/tools/compile_metal_library.py` → patch 0001.
   Os outros ausentes (`check_diagnostics_gates.py`, `derive_title_profile_contract.py` etc.) só
   entram nos testes, que ficam desligados no Mac.
+- **`xcrun: unable to find utility "metal"`**: o compilador Metal só existe no Xcode completo e,
+  no Xcode 26, é um componente baixado à parte (Metal Toolchain). O `setup.sh` usa o Xcode via
+  `DEVELOPER_DIR` quando o `xcode-select` aponta para as Command Line Tools (sem sudo) e roda
+  `xcodebuild -downloadComponent MetalToolchain` se faltar.

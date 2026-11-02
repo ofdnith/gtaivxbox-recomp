@@ -39,6 +39,26 @@ compilador() {
   else CC=clang; CXX=clang++; fi
 }
 
+# Metal: o compilador `metal` vem do Xcode completo (no Xcode 26, como componente "Metal Toolchain").
+# Se o xcode-select aponta para as Command Line Tools e o Xcode existe, usa o Xcode sem precisar de sudo.
+if [ "$SO" = darwin ] && xcode-select -p 2>/dev/null | grep -q CommandLineTools; then
+  for x in /Applications/Xcode.app /Applications/Xcode-beta.app; do
+    [ -d "$x/Contents/Developer" ] && { export DEVELOPER_DIR="$x/Contents/Developer"; break; }
+  done
+fi
+metal_ok() { xcrun --sdk macosx --find metal >/dev/null 2>&1 && xcrun --sdk macosx metal --version >/dev/null 2>&1; }
+metal() {
+  echo "Ferramentas da Apple: ${DEVELOPER_DIR:-$(xcode-select -p)}"
+  metal_ok && { xcrun --sdk macosx metal --version | head -1; return; }
+  case "${DEVELOPER_DIR:-$(xcode-select -p)}" in
+    *CommandLineTools*) echo "O compilador Metal precisa do Xcode completo (App Store). Instale o Xcode e rode de novo."; exit 1 ;;
+  esac
+  echo "Baixando o componente Metal Toolchain do Xcode…"
+  xcodebuild -downloadComponent MetalToolchain
+  metal_ok || { echo "metal continua indisponível: abra o Xcode → Settings → Components e instale o Metal Toolchain"; exit 1; }
+  xcrun --sdk macosx metal --version | head -1
+}
+
 versao_ok() {  # versao_ok <tem> <precisa>  (compara x.y.z)
   [ "$(printf '%s\n%s\n' "$2" "$1" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "$2" ]
 }
@@ -49,6 +69,7 @@ prerequisitos() {
     local mac; mac=$(sw_vers -productVersion); echo "macOS $mac"
     xcode-select -p >/dev/null 2>&1 || { echo "falta o Xcode (ou as Command Line Tools)"; exit 1; }
     echo "SDK do macOS: $(xcrun --sdk macosx --show-sdk-version)"
+    metal
     versao_ok "$mac" 26.0 || echo "AVISO: o app do LibertyRecomp exige macOS 26; aqui só os recompiladores serão testados"
     command -v brew >/dev/null || { echo "falta o Homebrew (https://brew.sh)"; exit 1; }
     local faltam=""
