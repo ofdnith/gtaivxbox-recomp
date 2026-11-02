@@ -148,7 +148,12 @@ compilar_lr() {
     # No Mac o SDK só configura dentro do projeto do LibertyRecomp (usa LIBERTY_RECOMP_WORKSPACE_ROOT):
     # preset oficial macos-release (Homebrew LLVM, alvo macOS 26), pasta de build nossa.
     compilador; build_no_lugar "$BUILD/lr-rexglue"; fonte_certa "$BUILD/lr-rexglue" "$TP/libertyrecomp"
-    (cd "$TP/libertyrecomp" && cmake --preset macos-release -B "$BUILD/lr-rexglue")
+    # O clang do Homebrew usa os cabeçalhos da libc++ dele; a libc++ do sistema (macOS 26.5) não tem
+    # __from_chars_floating_point. Linkar contra a libc++ do próprio Homebrew LLVM resolve.
+    local L; L="$(brew --prefix llvm)/lib"
+    local LF="-L$L/c++ -L$L/unwind -lunwind -Wl,-rpath,$L/c++ -Wl,-rpath,$L/unwind"
+    (cd "$TP/libertyrecomp" && cmake --preset macos-release -B "$BUILD/lr-rexglue" \
+      -DCMAKE_EXE_LINKER_FLAGS="$LF" -DCMAKE_SHARED_LINKER_FLAGS="$LF" -DCMAKE_MODULE_LINKER_FLAGS="$LF")
     cmake --build "$BUILD/lr-rexglue" -j "$JOBS" --target rexglue
   else
     compilar "$TP/libertyrecomp/glue/rexglue-sdk-main" "$BUILD/lr-rexglue" rexglue unit_tests

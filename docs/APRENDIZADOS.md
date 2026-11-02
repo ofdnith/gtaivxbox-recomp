@@ -32,3 +32,7 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   usa o preset `macos-release` do LibertyRecomp e compila o alvo `rexglue`.
 - **O `device_commit_files` pode entregar uma versão antiga se o arquivo de saída tiver o mesmo
   nome.** Para sincronizar a pasta do Mac, usar um nome de bundle novo a cada vez.
+- **Homebrew LLVM 23 + libc++ do sistema não linka `std::from_chars` de ponto flutuante** no
+  macOS 26.5: os cabeçalhos do LLVM 23 chamam `__from_chars_floating_point`, que a libc++ do
+  sistema não exporta, e o teste `CheckMacOSToolchain.cmake` do LibertyRecomp falha. Correção:
+  linkar com a libc++ do próprio Homebrew LLVM (`-L$(brew --prefix llvm)/lib/c++` + rpath).
