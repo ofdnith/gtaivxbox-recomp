@@ -41,5 +41,21 @@ Formato: data · marco · o que mudou · prova · pendências · próximo passo.
   `build.command` pelo Finder) também foram barradas pela proteção do Claude. O primeiro build
   precisa ser disparado pelo mantenedor.
 
-**Próximo passo:** o mantenedor dá duplo clique em `build.command` no Mac; o Claude lê os logs em
-`local/logs/` e fecha o M0.
+## 2026-11-02 (noite) · M0 no Mac
+
+**Ambiente do Mac:** macOS 26.5.2, SDK 26.5, só Command Line Tools (sem Xcode), Homebrew com
+cmake 4.4.5 e LLVM 23.1.4. Decisão: o macOS já é 26, então a base A (LibertyRecomp) vale sem patch
+de versão.
+
+**Feito (o Claude roda o `build.command` pelo Finder, com autorização do mantenedor)**
+- Etapas 1–3 passam no Mac: 25 submódulos do LibertyRecomp + 5 do XenosRecomp + 22 do skate3;
+  patches do LibertyRecomp, do port B e o nosso 0001 aplicados.
+- Configuração do recompilador A passa com o preset `macos-release` (depois de quatro correções:
+  spirv-cross/glslang, preset em vez do SDK solto, libc++ do Homebrew, patch 0001). A compilação
+  chegou a 62% (510/813) e parou no primeiro shader Metal.
+
+**Bloqueio:** falta o compilador `metal`, que só vem com o **Xcode completo** (App Store) e, no
+Xcode 26, com o componente Metal Toolchain. O `setup.sh` agora detecta isso logo na etapa 1.
+
+**Próximo passo:** o mantenedor instala o Xcode e abre uma vez (aceitar a licença, instalar o
+Metal Toolchain se oferecer); depois o Claude roda o `build.command` de novo.
