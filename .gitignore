@@ -1,0 +1,32 @@
+# Arquivos do jogo: nunca vão para o git
+jogo/
+*.iso
+*.xex
+*.xexp
+*.rpf
+TU_*
+*.sav
+
+# Gerados pelo build
+local/
+third_party/
+out/
+generated/
+
+# Nada que venha do jogo, mesmo fora de jogo/ e local/
+*.png
+*.jpg
+*.jpeg
+*.bmp
+*.dds
+*.wav
+*.xma
+*.mp4
+*.mov
+*.bin
+*.cso
+*.fxc
+*.app/
+
+# macOS
+.DS_Store

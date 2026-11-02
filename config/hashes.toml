@@ -1,0 +1,24 @@
+# SHA-1 aceitos. O build recusa qualquer outro dump (regra 3).
+# Conferidos com `shasum -a 1` em 2026-11-02.
+
+[iso]
+arquivo = "Grand Theft Auto IV (USA) (En,Fr,De,Es,It).iso"
+tamanho = 7835492352
+sha1 = "caa48dfb3b1b2fe3131e61fc66e35a22c6d0ba13"
+title_id = "545407F2"
+media_id = "6AC07221"
+disco = "1/1"
+
+[xex_base]
+# default.xex extraído da ISO acima
+sha1 = "7649d7680434e0cf3c0e1ca7da1348ec0b650e3a"
+
+[tu8]
+# Title Update 8 da prensagem 6AC07221 (as outras três TUs em jogo/ são de outras prensagens)
+pasta = "Title Update 8 - Media ID 6AC07221"
+arquivo = "TU_1A581VI_000000K000000.0000000000205"
+sha1 = "88d1c438814298b6da987b3ad5edc7e48a769ac9"
+
+[xex_tu8]
+# default.xex depois da TU8: preencher no M1 (tools/apply_tu.py)
+sha1 = ""

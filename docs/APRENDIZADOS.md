@@ -1,0 +1,23 @@
+# Aprendizados
+
+Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o que fazer.
+
+## 2026-11-02 · M0
+
+- **O LibertyRecomp não é mais XenonRecomp.** Usa um fork do SDK rexglue embutido em
+  `glue/rexglue-sdk-main`. Detalhes em `docs/BASES.md`.
+- **Não rodar o `tools/setup_repo.py` do LibertyRecomp.** Ele baixa todos os submódulos, incluindo
+  LLVM inteiro, toolchains de PS4 e Switch, DLSS e FidelityFX. O nosso `setup.sh` baixa só
+  `glue/rexglue-sdk-main/thirdparty/*` (e MoltenVK no Mac) e o `tools/patches_upstream.py` aplica
+  só os patches do manifesto deles que valem para o que foi baixado, conferindo SHA-256 antes e depois.
+- **O repositório do LibertyRecomp traz coisas do jogo** (C++ gerado do XEX, caches de shader,
+  `aes_key.bin`). Ficam só em `third_party/`. Nunca copiar, nunca citar trechos em patches.
+- **O app do LibertyRecomp exige macOS 26 e SDK 26** (`std::from_chars` de ponto flutuante).
+  Num macOS mais antigo o recompilador ainda pode compilar; o app não.
+- **O port de luisxl15 não tem licença.** Pode ser baixado e usado localmente como oráculo; não
+  dá para redistribuir nem publicar patches sobre ele.
+- **`tools/progresso.sh` roda cada etapa em subprocesso:** variáveis definidas numa etapa não
+  chegam na seguinte. Por isso `setup.sh` recalcula o compilador (`compilador()`) em cada etapa
+  que compila.
+- **Ambiente de nuvem do Claude bloqueia compilar código baixado.** O M0 tem que rodar no Mac
+  (`build.command`) ou com autorização explícita do mantenedor.

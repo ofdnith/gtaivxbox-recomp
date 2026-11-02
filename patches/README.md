@@ -1,0 +1,18 @@
+# Patches
+
+Toda mudança em ferramenta de terceiros vive aqui, numerada, e é aplicada pelo
+`tools/setup.sh` (regra 2). Nunca edite `third_party/` à mão.
+
+| Pasta | Aplicado em | Licença do patch |
+|---|---|---|
+| `libertyrecomp/` | `third_party/libertyrecomp` (raiz do repositório dele) | GPL-3.0, como o LibertyRecomp; arquivos do SDK rexglue embutido seguem a BSD-3-Clause |
+| `rexglue-gta4/` | `third_party/rexglue-skate3` | BSD-3-Clause, como o rexglue |
+
+Nome: `NNNN-descricao-curta.patch`, gerado com `git -C third_party/<repo> diff > patches/<pasta>/NNNN-….patch`.
+O `setup.sh` aplica em ordem e pula o que já estiver aplicado.
+
+Patches que não são nossos (aplicados mas não guardados aqui):
+- os do próprio LibertyRecomp (`cmake/dependency-patches/`), via `tools/patches_upstream.py`;
+- `docs/rexglue-sdk-gta4.patch` do port de luisxl15, aplicado no rexglue-skate3.
+
+Ainda não há patches nossos (M0).
