@@ -129,9 +129,14 @@ patches() {
   true
 }
 
+fonte_certa() {  # fonte_certa <build> <fonte>: pasta de build feita de outra fonte é refeita (só em local/)
+  local c="$1/CMakeCache.txt"
+  if [ -f "$c" ] && ! grep -qxF "CMAKE_HOME_DIRECTORY:INTERNAL=$2" "$c"; then echo "build de outra fonte: refazendo $1"; rm -rf "$1"; fi
+}
+
 compilar() {  # compilar <fonte> <build> <alvos...>
   local src="$1" out="$2"; shift 2
-  compilador; build_no_lugar "$out"
+  compilador; build_no_lugar "$out"; fonte_certa "$out" "$src"
   cmake -G Ninja -S "$src" -B "$out" -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" -DCMAKE_CXX_STANDARD=23 \
     -DCMAKE_C_FLAGS="$MARCH" -DCMAKE_CXX_FLAGS="$MARCH" \
@@ -142,7 +147,7 @@ compilar_lr() {
   if [ "$SO" = darwin ]; then
     # No Mac o SDK só configura dentro do projeto do LibertyRecomp (usa LIBERTY_RECOMP_WORKSPACE_ROOT):
     # preset oficial macos-release (Homebrew LLVM, alvo macOS 26), pasta de build nossa.
-    compilador; build_no_lugar "$BUILD/lr-rexglue"
+    compilador; build_no_lugar "$BUILD/lr-rexglue"; fonte_certa "$BUILD/lr-rexglue" "$TP/libertyrecomp"
     (cd "$TP/libertyrecomp" && cmake --preset macos-release -B "$BUILD/lr-rexglue")
     cmake --build "$BUILD/lr-rexglue" -j "$JOBS" --target rexglue
   else
