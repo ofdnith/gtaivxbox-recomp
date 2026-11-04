@@ -21,10 +21,21 @@ TOTAL=4
 
 # Compilador de shaders HLSL que o LibertyRecomp usa no build (binário pronto do dxc-bin).
 DXC_DIR="$RAIZ/third_party/libertyrecomp/tools/XenosRecomp/thirdparty/dxc-bin"
-dxc_roda() {
-  local saida rc
+dxc_roda() {  # versão + compilar um shader do próprio LibertyRecomp para SPIR-V, como o build faz
+  local saida rc so="$RAIZ/third_party/libertyrecomp/LibertyRecompLib/shader_overrides" tmp
   saida=$(DYLD_LIBRARY_PATH="$DXC_DIR/lib/arm64" "$DXC_DIR/bin/arm64/dxc-macos" --version 2>&1); rc=$?
   echo "dxc-macos --version → código $rc"; [ -n "$saida" ] && echo "$saida" | head -5
+  [ $rc -eq 0 ] || return $rc
+  tmp=$(mktemp -d)
+  saida=$(DYLD_LIBRARY_PATH="$DXC_DIR/lib/arm64" "$DXC_DIR/bin/arm64/dxc-macos" -spirv -fspv-target-env=vulkan1.0 \
+    -HV 2021 -T ps_6_0 -E shaderMain -all-resources-bound -fvk-use-dx-layout -O3 -Qstrip_debug -WX \
+    -I "$so" -I "$so/bink" -DXENOS_RECOMP_PIXEL_SHADER -DGTA4_RECOMP -Fo "$tmp/t.spv" "$so/bink/ps_bink.hlsl" 2>&1); rc=$?
+  echo "dxc -spirv ps_bink.hlsl → código $rc ($( [ $rc -gt 128 ] && kill -l $((rc-128)) ))"
+  [ -n "$saida" ] && echo "$saida" | head -20
+  # Sem DYLD_LIBRARY_PATH (o script do LibertyRecomp passa a pasta de outro jeito)
+  saida=$("$DXC_DIR/bin/arm64/dxc-macos" --version 2>&1); echo "sem DYLD_LIBRARY_PATH → código $? ${saida:0:120}"
+  otool -L "$DXC_DIR/bin/arm64/dxc-macos" | head -5
+  rm -rf "$tmp"
   return $rc
 }
 dxc() {
