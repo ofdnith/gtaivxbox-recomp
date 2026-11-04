@@ -61,3 +61,6 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
 - **`native color output: incompatible-shared-address-member`** ao montar os overrides Metal: o
   glslang do Homebrew com `-Os` remove membros não usados do bloco `push_constant` (ficou com 2 em
   vez de 3 `uint64_t`), e o tradutor do LibertyRecomp espera o 3º. Patch `libertyrecomp/0002` tira o `-Os`.
+- **O app do LibertyRecomp não grava log nenhum por padrão**: os `REXLOG_*` só funcionam com
+  `--diagnostics` (categoria `logging`). O `jogar.command` passa `--diagnostics
+  --diagnostics_categories=logging --log_file=local/logs/rex-<data>.log --log_level=debug`.
