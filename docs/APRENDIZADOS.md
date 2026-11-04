@@ -58,3 +58,6 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   (v1.9.2602) e passa `-DGTA4_NATIVE_DXC_LIBRARY_PATH`. O `build.sh` testa um shader Bink antes.
 - **O clang do Xcode 26 recusa o DXC** (`StringRef.h` especializa `std::is_nothrow_constructible`,
   agora erro `-Winvalid-specialization`). Compilar com `-Wno-invalid-specialization`.
+- **`native color output: incompatible-shared-address-member`** ao montar os overrides Metal: o
+  glslang do Homebrew com `-Os` remove membros não usados do bloco `push_constant` (ficou com 2 em
+  vez de 3 `uint64_t`), e o tradutor do LibertyRecomp espera o 3º. Patch `libertyrecomp/0002` tira o `-Os`.
