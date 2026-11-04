@@ -12,9 +12,8 @@ touch "$LOG.inicio"
 rc=$?
 echo "O app terminou com código $rc." | tee -a "$LOG"
 # O runtime grava o log de verdade em ~/Library/Application Support/<app>/logs: traz uma cópia
-for f in $(find "$HOME/Library/Application Support" -maxdepth 3 -path '*/logs/*.log' -newer "$LOG.inicio" 2>/dev/null); do
-  echo "--- $f" >> "$LOG"; cat "$f" >> "$LOG"
-done
+find "$HOME/Library/Application Support" -maxdepth 3 -path '*/logs/*.log' -newer "$LOG.inicio" \
+  -exec sh -c 'echo "--- $1"; cat "$1"' _ {} \; >> "$LOG" 2>/dev/null
 rm -f "$LOG.inicio"
 tail -n 30 "$LOG"
 exit 0
