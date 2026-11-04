@@ -50,3 +50,5 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   glue/rexglue-sdk-main/out/mac-arm64/rexglue`), não na pasta de build. O teste de fumaça procura lá.
 - **Não editar o `setup.sh`/`build.command` enquanto o build roda**: o bash e o zsh leem o script
   durante a execução; mudar o arquivo no meio pode quebrar a execução. Sincronizar só entre rodadas.
+- **O app do LibertyRecomp precisa do submódulo `thirdparty/plume`** (só por causa de
+  `plume/contrib/Vulkan-Headers`, usado pelo MoltenVK), mesmo sem usar o plume em si.

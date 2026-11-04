@@ -127,8 +127,10 @@ baixar_tudo() {
   # O resto (LLVM, PS4, Switch, DLSS, FidelityFX, ghidra...) não é usado.
   # No Mac, também XenosRecomp (com os submódulos dele: dxc-bin etc.), exigido pelo SDK ao montar os passes Metal.
   if [ "$SO" = darwin ]; then
-    submodulos libertyrecomp '^glue/rexglue-sdk-main/thirdparty/' '^thirdparty/MoltenVK/' '^tools/XenosRecomp$'
+    submodulos libertyrecomp '^glue/rexglue-sdk-main/thirdparty/' '^thirdparty/MoltenVK/' '^tools/XenosRecomp$' '^thirdparty/plume$'
     submodulos libertyrecomp/tools/XenosRecomp '.'
+    # O MoltenVK do app usa os cabeçalhos Vulkan que vêm dentro do plume
+    submodulos libertyrecomp/thirdparty/plume '^contrib/Vulkan-Headers$'
   else submodulos libertyrecomp '^glue/rexglue-sdk-main/thirdparty/'; fi
   echo "PROGRESSO 2/4"; baixar gta4-rexglue "$PORT_URL" "$PORT_COMMIT"
   echo "PROGRESSO 3/4"; baixar rexglue-skate3 "$SKATE_URL" "$SKATE_COMMIT"; submodulos rexglue-skate3 '.'
