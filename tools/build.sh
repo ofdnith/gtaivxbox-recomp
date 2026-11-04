@@ -19,31 +19,20 @@ MEM_GB=$(( $(sysctl -n hw.memsize) / 1073741824 ))
 if [ "$MEM_GB" -le 8 ]; then JOBS=2; elif [ "$MEM_GB" -le 16 ]; then JOBS=4; else JOBS=6; fi
 TOTAL=4
 
-# Compilador de shaders HLSL que o LibertyRecomp usa no build (binário pronto do dxc-bin).
-DXC_DIR="$RAIZ/third_party/libertyrecomp/tools/XenosRecomp/thirdparty/dxc-bin"
-dxc_roda() {  # versão + compilar um shader do próprio LibertyRecomp para SPIR-V, como o build faz
-  local saida rc so="$RAIZ/third_party/libertyrecomp/LibertyRecompLib/shader_overrides" tmp
-  saida=$(DYLD_LIBRARY_PATH="$DXC_DIR/lib/arm64" "$DXC_DIR/bin/arm64/dxc-macos" --version 2>&1); rc=$?
-  echo "dxc-macos --version → código $rc"; [ -n "$saida" ] && echo "$saida" | head -5
-  [ $rc -eq 0 ] || return $rc
+# Compilador de shaders HLSL que o build usa: o binário dxc-macos do XenosRecomp com a
+# libdxcompiler.dylib que o setup.sh compila (a 1.8 embutida trava gerando SPIR-V).
+DXC_BIN="$RAIZ/third_party/libertyrecomp/tools/XenosRecomp/thirdparty/dxc-bin/bin/arm64/dxc-macos"
+DXC_LIB="$(dirname "$BUILD")/dxc/lib"
+dxc() {  # compila um shader real do LibertyRecomp para SPIR-V, como o build faz
+  local so="$RAIZ/third_party/libertyrecomp/LibertyRecompLib/shader_overrides" tmp saida rc
+  [ -f "$DXC_LIB/libdxcompiler.dylib" ] || { echo "falta $DXC_LIB/libdxcompiler.dylib (rode o setup.sh)"; exit 1; }
   tmp=$(mktemp -d)
-  saida=$(DYLD_LIBRARY_PATH="$DXC_DIR/lib/arm64" "$DXC_DIR/bin/arm64/dxc-macos" -spirv -fspv-target-env=vulkan1.0 \
+  saida=$(DYLD_LIBRARY_PATH="$DXC_LIB" "$DXC_BIN" -spirv -fspv-target-env=vulkan1.0 \
     -HV 2021 -T ps_6_0 -E shaderMain -all-resources-bound -fvk-use-dx-layout -O3 -Qstrip_debug -WX \
     -I "$so" -I "$so/bink" -DXENOS_RECOMP_PIXEL_SHADER -DGTA4_RECOMP -Fo "$tmp/t.spv" "$so/bink/ps_bink.hlsl" 2>&1); rc=$?
-  echo "dxc -spirv ps_bink.hlsl → código $rc ($( [ $rc -gt 128 ] && kill -l $((rc-128)) ))"
-  [ -n "$saida" ] && echo "$saida" | head -20
-  # Sem DYLD_LIBRARY_PATH (o script do LibertyRecomp passa a pasta de outro jeito)
-  saida=$("$DXC_DIR/bin/arm64/dxc-macos" --version 2>&1); echo "sem DYLD_LIBRARY_PATH → código $? ${saida:0:120}"
-  otool -L "$DXC_DIR/bin/arm64/dxc-macos" | head -5
   rm -rf "$tmp"
+  echo "dxc -spirv ps_bink.hlsl → código $rc"; [ -n "$saida" ] && echo "$saida" | head -20
   return $rc
-}
-dxc() {
-  dxc_roda && return
-  echo "dxc não roda; assinando de novo localmente (ad-hoc) o binário e a biblioteca"
-  xattr -cr "$DXC_DIR/bin/arm64" "$DXC_DIR/lib/arm64" 2>/dev/null || true
-  codesign --force --sign - "$DXC_DIR/lib/arm64/libdxcompiler.dylib" "$DXC_DIR/bin/arm64/dxc-macos"
-  dxc_roda || { echo "dxc continua sem rodar"; exit 1; }
 }
 
 app() {

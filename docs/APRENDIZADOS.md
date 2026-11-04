@@ -52,3 +52,7 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   durante a execução; mudar o arquivo no meio pode quebrar a execução. Sincronizar só entre rodadas.
 - **O app do LibertyRecomp precisa do submódulo `thirdparty/plume`** (só por causa de
   `plume/contrib/Vulkan-Headers`, usado pelo MoltenVK), mesmo sem usar o plume em si.
+- **O DXC 1.8 do XenosRecomp (`dxc-bin`) dá SEGV ao gerar SPIR-V dos shaders Bink** no Mac. O
+  próprio CMake do LibertyRecomp avisa e procura um `libdxcompiler` mais novo em `/opt/homebrew/lib`,
+  mas não há DXC no Homebrew nem binário oficial para macOS. O `setup.sh` compila o DXC oficial
+  (v1.9.2602) e passa `-DGTA4_NATIVE_DXC_LIBRARY_PATH`. O `build.sh` testa um shader Bink antes.

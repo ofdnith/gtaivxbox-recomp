@@ -15,6 +15,10 @@ PORT_URL=https://github.com/luisxl15/GTA-IV-RECOMP-XBOX-360
 PORT_COMMIT=6c9ca0b10299b36cb75f587cdaba3751914ec693
 SKATE_URL=https://github.com/mchughalex/rexglue-skate3
 SKATE_COMMIT=7eb0faf7787f5e01333c228b8e3f03c32f7295ea   # branch skate3-sdk-clean
+# Só no Mac: o DXC 1.8 que vem no XenosRecomp trava (SEGV) ao gerar SPIR-V dos shaders Bink do GTA IV,
+# e não existe binário oficial do DXC para macOS. Compilamos a versão oficial da Microsoft.
+DXC_URL=https://github.com/microsoft/DirectXShaderCompiler
+DXC_COMMIT=21d28f727ad395b59394815ef76012e432f7e4e5   # tag v1.9.2602
 
 TP="$RAIZ/third_party"
 SO="$(uname -s | tr A-Z a-z)"; ARQ="$(uname -m)"
@@ -23,7 +27,7 @@ JOBS="$( (command -v nproc >/dev/null && nproc) || sysctl -n hw.ncpu 2>/dev/null
 # Pouca memória (Air de 8 GB, VM): no máximo 4 compilações ao mesmo tempo.
 [ "$JOBS" -gt 4 ] && JOBS=4
 RESULTADO="$RAIZ/local/m0-resultado.txt"
-TOTAL=7
+TOTAL=8
 
 case "$ARQ" in
   x86_64) MARCH="-march=x86-64-v3" ;;
@@ -131,6 +135,8 @@ baixar_tudo() {
     submodulos libertyrecomp/tools/XenosRecomp '.'
     # O MoltenVK do app usa os cabeçalhos Vulkan que vêm dentro do plume
     submodulos libertyrecomp/thirdparty/plume '^contrib/Vulkan-Headers$'
+    baixar dxc "$DXC_URL" "$DXC_COMMIT"
+    submodulos dxc '^external/(SPIRV-Headers|SPIRV-Tools|DirectX-Headers)$'
   else submodulos libertyrecomp '^glue/rexglue-sdk-main/thirdparty/'; fi
   echo "PROGRESSO 2/4"; baixar gta4-rexglue "$PORT_URL" "$PORT_COMMIT"
   echo "PROGRESSO 3/4"; baixar rexglue-skate3 "$SKATE_URL" "$SKATE_COMMIT"; submodulos rexglue-skate3 '.'
@@ -166,6 +172,18 @@ compilar() {  # compilar <fonte> <build> <alvos...>
     -DREXGLUE_BUILD_TESTS=ON -DREXGLUE_ENABLE_TRACY=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5
   cmake --build "$out" -j "$JOBS" --target "$@"
 }
+compilar_dxc() {  # libdxcompiler.dylib com SPIR-V, compilado com o clang da Apple
+  [ "$SO" = darwin ] || { echo "só no Mac"; return; }
+  local out="$BUILD/dxc"; build_no_lugar "$out"; fonte_certa "$out" "$TP/dxc"
+  cmake -G Ninja -S "$TP/dxc" -B "$out" -C "$TP/dxc/cmake/caches/PredefinedParams.cmake" \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$(xcrun --find clang)" -DCMAKE_CXX_COMPILER="$(xcrun --find clang++)" \
+    -DCMAKE_OSX_ARCHITECTURES=arm64 -DENABLE_SPIRV_CODEGEN=ON \
+    -DHLSL_INCLUDE_TESTS=OFF -DSPIRV_BUILD_TESTS=OFF -DLLVM_INCLUDE_TESTS=OFF -DCLANG_INCLUDE_TESTS=OFF \
+    -DLLVM_ENABLE_ASSERTIONS=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+  cmake --build "$out" -j "$JOBS" --target dxcompiler dxc
+  ls -la "$out/lib/libdxcompiler.dylib"
+}
+
 compilar_lr() {
   if [ "$SO" = darwin ]; then
     # No Mac o SDK só configura dentro do projeto do LibertyRecomp (usa LIBERTY_RECOMP_WORKSPACE_ROOT):
@@ -176,7 +194,8 @@ compilar_lr() {
     local L; L="$(brew --prefix llvm)/lib"
     local LF="-L$L/c++ -L$L/unwind -lunwind -Wl,-rpath,$L/c++ -Wl,-rpath,$L/unwind"
     (cd "$TP/libertyrecomp" && cmake --preset macos-release -B "$BUILD/lr-rexglue" \
-      -DCMAKE_EXE_LINKER_FLAGS="$LF" -DCMAKE_SHARED_LINKER_FLAGS="$LF" -DCMAKE_MODULE_LINKER_FLAGS="$LF")
+      -DCMAKE_EXE_LINKER_FLAGS="$LF" -DCMAKE_SHARED_LINKER_FLAGS="$LF" -DCMAKE_MODULE_LINKER_FLAGS="$LF" \
+      -DGTA4_NATIVE_DXC_LIBRARY_PATH="$BUILD/dxc/lib")
     cmake --build "$BUILD/lr-rexglue" -j "$JOBS" --target rexglue
   else
     compilar "$TP/libertyrecomp/glue/rexglue-sdk-main" "$BUILD/lr-rexglue" rexglue unit_tests
@@ -212,8 +231,9 @@ etapa 1 "Pré-requisitos"          prerequisitos
 etapa 2 "Baixar as bases"         baixar_tudo
 etapa 3 "Aplicar patches"         patches
 [ "${1:-}" = "--so-baixar" ] && { echo "Só baixar: pronto."; exit 0; }
-etapa 4 "Compilar recompilador A" compilar_lr
-etapa 5 "Compilar recompilador B" compilar_skate
-etapa 6 "Teste de fumaça"         fumaca
-etapa 7 "Conferir publicação"     "$RAIZ/tools/verificar_publicacao.sh"
+etapa 4 "Compilar DXC (Mac)"      compilar_dxc
+etapa 5 "Compilar recompilador A" compilar_lr
+etapa 6 "Compilar recompilador B" compilar_skate
+etapa 7 "Teste de fumaça"         fumaca
+etapa 8 "Conferir publicação"     "$RAIZ/tools/verificar_publicacao.sh"
 echo; echo "M0 (ferramentas) ok. Resultado em local/m0-resultado.txt"
