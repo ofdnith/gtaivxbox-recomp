@@ -17,7 +17,23 @@ APP="$BUILD/LibertyRecomp/Liberty Recompiled.app"
 # Com 8 GB ou menos, 2 compilações por vez (recomendação do próprio LibertyRecomp).
 MEM_GB=$(( $(sysctl -n hw.memsize) / 1073741824 ))
 if [ "$MEM_GB" -le 8 ]; then JOBS=2; elif [ "$MEM_GB" -le 16 ]; then JOBS=4; else JOBS=6; fi
-TOTAL=3
+TOTAL=4
+
+# Compilador de shaders HLSL que o LibertyRecomp usa no build (binário pronto do dxc-bin).
+DXC_DIR="$RAIZ/third_party/libertyrecomp/tools/XenosRecomp/thirdparty/dxc-bin"
+dxc_roda() {
+  local saida rc
+  saida=$(DYLD_LIBRARY_PATH="$DXC_DIR/lib/arm64" "$DXC_DIR/bin/arm64/dxc-macos" --version 2>&1); rc=$?
+  echo "dxc-macos --version → código $rc"; [ -n "$saida" ] && echo "$saida" | head -5
+  return $rc
+}
+dxc() {
+  dxc_roda && return
+  echo "dxc não roda; assinando de novo localmente (ad-hoc) o binário e a biblioteca"
+  xattr -cr "$DXC_DIR/bin/arm64" "$DXC_DIR/lib/arm64" 2>/dev/null || true
+  codesign --force --sign - "$DXC_DIR/lib/arm64/libdxcompiler.dylib" "$DXC_DIR/bin/arm64/dxc-macos"
+  dxc_roda || { echo "dxc continua sem rodar"; exit 1; }
+}
 
 app() {
   echo "memória: ${MEM_GB} GB → $JOBS compilações por vez"
@@ -36,6 +52,7 @@ conferir_app() {
 }
 
 etapa 1 "Conferir o jogo (SHA-1)"   "$RAIZ/tools/verificar_jogo.sh"
-etapa 2 "Compilar o app"            app
-etapa 3 "Conferir o app"            conferir_app
+etapa 2 "Compilador de shaders"     dxc
+etapa 3 "Compilar o app"            app
+etapa 4 "Conferir o app"            conferir_app
 echo; echo "App pronto: $APP"
