@@ -182,11 +182,16 @@ compilar_lr() {
 }
 compilar_skate() { compilar "$TP/rexglue-skate3" "$BUILD/skate3-rexglue" rexglue; }
 
-achar() { find "$1" -type f -name "$2" -perm -u+x 2>/dev/null | head -1; }
+achar() {  # achar <nome> <pastas...>: o SDK grava os binários em <fonte>/out/<preset>/, não na pasta de build
+  local n="$1"; shift
+  find "$@" -type f -name "$n" -perm -u+x 2>/dev/null | head -1
+}
 
 fumaca() {
-  local lr sk ut; lr=$(achar "$BUILD/lr-rexglue" rexglue); sk=$(achar "$BUILD/skate3-rexglue" rexglue)
-  ut=$(achar "$BUILD/lr-rexglue" unit_tests)
+  local lr sk ut
+  lr=$(achar rexglue "$BUILD/lr-rexglue" "$TP/libertyrecomp/glue/rexglue-sdk-main/out")
+  sk=$(achar rexglue "$BUILD/skate3-rexglue" "$TP/rexglue-skate3/out")
+  ut=$(achar unit_tests "$BUILD/lr-rexglue" "$TP/libertyrecomp/glue/rexglue-sdk-main/out")
   [ -n "$lr" ] && [ -n "$sk" ] || { echo "binário rexglue não encontrado"; exit 1; }
   "$lr" --help | grep -q codegen || { echo "rexglue (A) não lista o comando codegen"; exit 1; }
   "$sk" --help | grep -q codegen || { echo "rexglue (B) não lista o comando codegen"; exit 1; }

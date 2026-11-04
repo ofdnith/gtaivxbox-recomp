@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Depois do setup.sh: confere o seu disco e compila o app do LibertyRecomp (base A) para o Mac.
+# Uso: tools/build.sh      (chamado pelo build.command)
+set -euo pipefail
+RAIZ="$(cd "$(dirname "$0")/.." && pwd)"; export RAIZ
+source "$RAIZ/tools/progresso.sh"
+[ "$(uname -s)" = Darwin ] || { echo "o app só é montado no macOS"; exit 1; }
+for b in /opt/homebrew/bin /usr/local/bin; do [ -d $b ] && PATH="$b:$PATH"; done
+# Mesmo ajuste do setup.sh: Xcode via DEVELOPER_DIR quando o xcode-select aponta para as CLT
+if xcode-select -p 2>/dev/null | grep -q CommandLineTools && [ -d /Applications/Xcode.app/Contents/Developer ]; then
+  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
+
+BUILD="$RAIZ/local/build/darwin-$(uname -m)/lr-rexglue"
+APP="$BUILD/LibertyRecomp/Liberty Recompiled.app"
+# O C++ gerado do jogo é enorme: cada arquivo pode passar de 1 GB de RAM no otimizador.
+# Com 8 GB ou menos, 2 compilações por vez (recomendação do próprio LibertyRecomp).
+MEM_GB=$(( $(sysctl -n hw.memsize) / 1073741824 ))
+if [ "$MEM_GB" -le 8 ]; then JOBS=2; elif [ "$MEM_GB" -le 16 ]; then JOBS=4; else JOBS=6; fi
+TOTAL=3
+
+app() {
+  echo "memória: ${MEM_GB} GB → $JOBS compilações por vez"
+  [ -f "$BUILD/build.ninja" ] || { echo "rode o tools/setup.sh antes"; exit 1; }
+  cmake --build "$BUILD" -j "$JOBS" --target LibertyRecomp
+}
+
+conferir_app() {
+  [ -d "$APP" ] || { echo "app não encontrado: $APP"; exit 1; }
+  local exe="$APP/Contents/MacOS/Liberty Recompiled"
+  [ -x "$exe" ] || { echo "executável não encontrado em $APP"; exit 1; }
+  echo "arquitetura: $(lipo -archs "$exe")"
+  lipo -archs "$exe" | grep -q arm64 || { echo "o app não é arm64"; exit 1; }
+  codesign --verify --deep "$APP" && echo "assinatura local ok"
+  du -sh "$APP"
+}
+
+etapa 1 "Conferir o jogo (SHA-1)"   "$RAIZ/tools/verificar_jogo.sh"
+etapa 2 "Compilar o app"            app
+etapa 3 "Conferir o app"            conferir_app
+echo; echo "App pronto: $APP"
