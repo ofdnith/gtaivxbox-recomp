@@ -80,3 +80,18 @@ fumaça procura os binários em `<fonte>/out/`.
 no Mac; compilando o app do LibertyRecomp com 2 compilações por vez (Mac de 8 GB).
 
 **Próximo passo:** abrir o `Liberty Recompiled.app`, instalar com a ISO e a TU8 e ver até onde roda.
+
+## 2026-11-04 (noite) · App do LibertyRecomp compilado no Mac
+
+**Prova:** `build.command` completo (setup.sh 8/8 + build.sh 4/4). `Liberty Recompiled.app` em
+`local/build/darwin-arm64/lr-rexglue/LibertyRecomp/`: arm64, assinatura local válida,
+14 binários conferidos pelo verificador do próprio LibertyRecomp, sem dependência fora do sistema, 244 MB.
+SHA-1 da ISO e da TU8 conferidos no Mac.
+
+**Correções desta rodada:** DXC oficial v1.9.2602 compilado do código (o 1.8 embutido dava SEGV
+no SPIR-V); patch `libertyrecomp/0002` (overrides GLSL sem `-Os`); `plume/contrib/Vulkan-Headers`.
+
+**Primeiro teste:** aberto pelo Claude, o app fechou sozinho sem abrir janela. Novo `jogar.command`
+abre o app e grava a saída em `local/logs/app-*.log`.
+
+**Próximo passo:** rodar o `jogar.command`, ler o log e seguir para o instalador (ISO + TU8).
