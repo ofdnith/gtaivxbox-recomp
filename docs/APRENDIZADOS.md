@@ -44,3 +44,9 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   no Xcode 26, é um componente baixado à parte (Metal Toolchain). O `setup.sh` usa o Xcode via
   `DEVELOPER_DIR` quando o `xcode-select` aponta para as Command Line Tools (sem sudo) e roda
   `xcodebuild -downloadComponent MetalToolchain` se faltar.
+- **O imgui do rexglue-skate3 tinha um patch local nunca publicado** (`ImFontConfig::RasterizerGamma`).
+  Com o imgui público, `src/ui/imgui_drawer.cpp` não compila → patch `rexglue-gta4/0001`.
+- **O SDK grava os executáveis em `<fonte>/out/<preset>/`** (ex.: `third_party/libertyrecomp/
+  glue/rexglue-sdk-main/out/mac-arm64/rexglue`), não na pasta de build. O teste de fumaça procura lá.
+- **Não editar o `setup.sh`/`build.command` enquanto o build roda**: o bash e o zsh leem o script
+  durante a execução; mudar o arquivo no meio pode quebrar a execução. Sincronizar só entre rodadas.

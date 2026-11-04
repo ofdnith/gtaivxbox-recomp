@@ -20,3 +20,4 @@ Patches que não são nossos (aplicados mas não guardados aqui):
 | Patch | Por quê |
 |---|---|
 | `libertyrecomp/0001-compile-metal-library-ausente.patch` | O CMake do SDK chama `tools/compile_metal_library.py`, mas o `.gitignore` do LibertyRecomp (`*.py`) deixou o arquivo fora do repositório. Script reescrito por nós: compila um `.metal` com `xcrun metal`/`metallib` e gera o cabeçalho com o array de bytes. |
+| `rexglue-gta4/0001-sem-rasterizergamma-imgui.patch` | O rexglue-skate3 registra um commit do imgui que nunca foi publicado e que tinha um campo próprio (`RasterizerGamma`, ajuste de gama das fontes da interface). Com o imgui público (`6d910d5`, ver `config/submodulos-substitutos.txt`) o campo não existe; o patch tira as duas linhas. Só muda a nitidez do texto da interface do SDK. |
