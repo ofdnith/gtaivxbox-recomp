@@ -17,7 +17,7 @@ APP="$BUILD/LibertyRecomp/Liberty Recompiled.app"
 # Com 8 GB ou menos, 2 compilações por vez (recomendação do próprio LibertyRecomp).
 MEM_GB=$(( $(sysctl -n hw.memsize) / 1073741824 ))
 if [ "$MEM_GB" -le 8 ]; then JOBS=2; elif [ "$MEM_GB" -le 16 ]; then JOBS=4; else JOBS=6; fi
-TOTAL=4
+TOTAL=5
 
 # Compilador de shaders HLSL que o build usa: o binário dxc-macos do XenosRecomp com a
 # libdxcompiler.dylib que o setup.sh compila (a 1.8 embutida trava gerando SPIR-V).
@@ -41,6 +41,25 @@ app() {
   cmake --build "$BUILD" -j "$JOBS" --target LibertyRecomp
 }
 
+icd() {  # o carregador Vulkan precisa do manifesto do MoltenVK; o build só o copia de um Vulkan SDK
+  local d="$APP/Contents/Resources/vulkan"
+  [ -f "$d/lib/libMoltenVK.dylib" ] || { echo "libMoltenVK.dylib não está no app"; exit 1; }
+  mkdir -p "$d/share/vulkan/icd.d"
+  cat > "$d/share/vulkan/icd.d/MoltenVK_icd.json" <<'JSON'
+{
+    "file_format_version" : "1.0.0",
+    "ICD": {
+        "library_path": "../../../lib/libMoltenVK.dylib",
+        "api_version" : "1.4.0",
+        "is_portability_driver" : true
+    }
+}
+JSON
+  # Arquivo novo no pacote quebra o selo: reassina só o pacote, mantendo entitlements e flags
+  codesign --force --sign - --preserve-metadata=entitlements,requirements,flags,runtime "$APP"
+  echo "manifesto do MoltenVK gravado e app reassinado"
+}
+
 conferir_app() {
   [ -d "$APP" ] || { echo "app não encontrado: $APP"; exit 1; }
   local exe="$APP/Contents/MacOS/Liberty Recompiled"
@@ -54,5 +73,6 @@ conferir_app() {
 etapa 1 "Conferir o jogo (SHA-1)"   "$RAIZ/tools/verificar_jogo.sh"
 etapa 2 "Compilador de shaders"     dxc
 etapa 3 "Compilar o app"            app
-etapa 4 "Conferir o app"            conferir_app
+etapa 4 "Manifesto Vulkan (ICD)"    icd
+etapa 5 "Conferir o app"            conferir_app
 echo; echo "App pronto: $APP"

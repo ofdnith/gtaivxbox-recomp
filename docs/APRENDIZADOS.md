@@ -64,3 +64,6 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
 - **O app do LibertyRecomp não grava log nenhum por padrão**: os `REXLOG_*` só funcionam com
   `--diagnostics` (categoria `logging`). O `jogar.command` passa `--diagnostics
   --diagnostics_categories=logging --log_file=local/logs/rex-<data>.log --log_level=debug`.
+- **`Failed to create a Vulkan instance: ErrorIncompatibleDriver`**: o app leva `libMoltenVK.dylib`,
+  mas o `MoltenVK_icd.json` só é copiado de um Vulkan SDK/Homebrew `molten-vk`. O `build.sh` grava o
+  manifesto em `Contents/Resources/vulkan/share/vulkan/icd.d/` e reassina o pacote.
