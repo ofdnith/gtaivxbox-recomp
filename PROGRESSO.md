@@ -59,3 +59,24 @@ Xcode 26, com o componente Metal Toolchain. O `setup.sh` agora detecta isso logo
 
 **Próximo passo:** o mantenedor instala o Xcode e abre uma vez (aceitar a licença, instalar o
 Metal Toolchain se oferecer); depois o Claude roda o `build.command` de novo.
+
+## 2026-11-04 · M0 fechado
+
+**Prova (Mac, macOS 26.5.2, Xcode 26 + Metal Toolchain, Homebrew LLVM 23):** `build.command` passou
+pelas 7 etapas do `setup.sh` (log em `local/m0-resultado.txt`):
+- recompilador A: `third_party/libertyrecomp/glue/rexglue-sdk-main/out/mac-arm64/rexglue`;
+- recompilador B: `third_party/rexglue-skate3/out/macos-arm64/rexglue`;
+- os dois respondem `--help` e listam `codegen`; `verificar_publicacao.sh` OK (24 arquivos).
+- `unit_tests` do A não compilam no Mac (o preset do LibertyRecomp desliga os testes) — aceito.
+
+**Decisão de base:** A (LibertyRecomp) é a principal. As duas compilam no Mac, mas só a A tem
+backend Metal, app de Mac (preset `macos-release`) e C++ gerado para comparar. B fica como oráculo.
+
+**Correções do caminho** (todas em `docs/APRENDIZADOS.md`): Xcode completo + Metal Toolchain;
+permissão do Terminal para Documentos; patch `rexglue-gta4/0001` (imgui sem `RasterizerGamma`);
+fumaça procura os binários em `<fonte>/out/`.
+
+**Em andamento:** `tools/build.sh` (chamado pelo `build.command`): SHA-1 da ISO e da TU8 conferidos
+no Mac; compilando o app do LibertyRecomp com 2 compilações por vez (Mac de 8 GB).
+
+**Próximo passo:** abrir o `Liberty Recompiled.app`, instalar com a ISO e a TU8 e ver até onde roda.
