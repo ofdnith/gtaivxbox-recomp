@@ -178,6 +178,7 @@ compilar_dxc() {  # libdxcompiler.dylib com SPIR-V, compilado com o clang da App
   cmake -G Ninja -S "$TP/dxc" -B "$out" -C "$TP/dxc/cmake/caches/PredefinedParams.cmake" \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER="$(xcrun --find clang)" -DCMAKE_CXX_COMPILER="$(xcrun --find clang++)" \
     -DCMAKE_OSX_ARCHITECTURES=arm64 -DENABLE_SPIRV_CODEGEN=ON \
+    -DCMAKE_CXX_FLAGS="-Wno-invalid-specialization" \
     -DHLSL_INCLUDE_TESTS=OFF -DSPIRV_BUILD_TESTS=OFF -DLLVM_INCLUDE_TESTS=OFF -DCLANG_INCLUDE_TESTS=OFF \
     -DLLVM_ENABLE_ASSERTIONS=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5
   cmake --build "$out" -j "$JOBS" --target dxcompiler dxc

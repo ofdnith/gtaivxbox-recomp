@@ -56,3 +56,5 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   próprio CMake do LibertyRecomp avisa e procura um `libdxcompiler` mais novo em `/opt/homebrew/lib`,
   mas não há DXC no Homebrew nem binário oficial para macOS. O `setup.sh` compila o DXC oficial
   (v1.9.2602) e passa `-DGTA4_NATIVE_DXC_LIBRARY_PATH`. O `build.sh` testa um shader Bink antes.
+- **O clang do Xcode 26 recusa o DXC** (`StringRef.h` especializa `std::is_nothrow_constructible`,
+  agora erro `-Winvalid-specialization`). Compilar com `-Wno-invalid-specialization`.
