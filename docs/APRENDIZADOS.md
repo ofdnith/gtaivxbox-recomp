@@ -78,3 +78,8 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   Achado com `perfil.command` (Instruments/Time Profiler) + análise por janelas de 100 ms da thread
   principal. Patch `libertyrecomp/0004` (intervalo de 60 s; troca de dispositivo já marca para atualizar).
   A partição de cache (patch 0003) não era a causa.
+- **Não montar `cache:`/`cache1:` no LibertyRecomp (patch 0003 removido).** Com as partições
+  presentes mas vazias, o GTA IV tenta montar o cache do HD e para em `XamShowDirtyDiscErrorUI`
+  ("disco sujo") logo depois do menu. Sem partição, o jogo segue sem cache e roda normalmente.
+- **Processos presos do jogo**: uma gravação interrompida pode deixar o `Liberty Recompiled`
+  aberto sem janela. Ele precisa ser fechado com ⌥⌘Esc antes de abrir de novo.
