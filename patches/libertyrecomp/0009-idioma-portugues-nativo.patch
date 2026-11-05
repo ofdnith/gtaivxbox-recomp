@@ -1,0 +1,84 @@
+diff --git a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
+index b779e66..dd3ff91 100644
+--- a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
++++ b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
+@@ -109,11 +109,44 @@ class FpsCounterDialog final : public rex::ui::ImGuiDialog {
+ REXCVAR_DEFINE_STRING(gta4_text_override_dir, "", "GTA IV/Language",
+                       "Folder with translated common.rpf and update_<language>.gxt; empty = off");
+ 
++// Idioma (patch 0009). "portugues" usa a tradução embutida no app
++// (Contents/Resources/traducao), que ocupa o lugar do italiano no jogo.
++REXCVAR_DEFINE_STRING(gta4_language, "portugues", "GTA IV/Language",
++                      "Game language: portugues, english, french, german or spanish")
++    .allowed({"portugues", "english", "french", "german", "spanish"})
++    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
++
+ namespace {
+-void MountTextOverride(rex::Runtime& runtime) {
++std::filesystem::path TextOverrideRoot() {
+   const std::string dir = REXCVAR_GET(gta4_text_override_dir);
+-  if (dir.empty()) return;
+-  const std::filesystem::path root(dir);
++  if (!dir.empty()) return std::filesystem::path(dir);
++  // Tradução embutida pelo build.sh no pacote do app.
++  return rex::filesystem::GetExecutableFolder().parent_path() / "Resources" / "traducao";
++}
++
++void ApplyLanguage() {
++  std::string language = REXCVAR_GET(gta4_language);
++  std::error_code ec;
++  if (language == "portugues" &&
++      !std::filesystem::is_regular_file(TextOverrideRoot() / "common.rpf", ec)) {
++    REXLOG_WARN("Language: Portuguese translation not found; using English");
++    language = "english";
++  }
++  // Xbox 360 language IDs; Portuguese text lives in the Italian slot.
++  const char* id = language == "portugues" ? "6"
++                   : language == "german"  ? "3"
++                   : language == "french"  ? "4"
++                   : language == "spanish" ? "5"
++                                           : "1";
++  rex::cvar::SetFlagByName("user_language", id);
++  REXLOG_INFO("Language: {} (user_language={})", language, id);
++}
++
++void MountTextOverride(rex::Runtime& runtime) {
++  if (REXCVAR_GET(gta4_language) != "portugues" && REXCVAR_GET(gta4_text_override_dir).empty())
++    return;
++  const std::filesystem::path root = TextOverrideRoot();
++  const std::string dir = root.string();
+   std::error_code ec;
+   if (!std::filesystem::is_directory(root, ec)) {
+     REXLOG_WARN("Text override: folder '{}' not found", dir);
+@@ -918,6 +951,7 @@ void GTA4App::OnPostSetup() {
+   }
+   LogEpisodeInstallState(runtime()->marketplace_content_root());
+   gta4::button_prompts::PrepareAndMount(*runtime(), game_data_root(), cache_root());
++  ApplyLanguage();
+   MountTextOverride(*runtime());
+ 
+   achievement_service_ = live && live->config().backend == rex::system::xam::LiveBackend::kCommunity
+diff --git a/glue/rexglue-sdk-main/src/kernel/xam/xam_info.cpp b/glue/rexglue-sdk-main/src/kernel/xam/xam_info.cpp
+index 1fda053..86ae90c 100644
+--- a/glue/rexglue-sdk-main/src/kernel/xam/xam_info.cpp
++++ b/glue/rexglue-sdk-main/src/kernel/xam/xam_info.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include <rex/kernel/xam/module.h>
+ #include <rex/kernel/xam/private.h>
++#include <rex/cvar.h>
+ #include <rex/logging.h>
+ #include <rex/hook.h>
+ #include <rex/types.h>
+@@ -183,6 +184,11 @@ u32 XGetGameRegion_entry() {
+ }
+ 
+ u32 XGetLanguage_entry() {
++  // gtaivxbox-recomp patch 0009: honor the configured console language
++  // (user_language, the same value XCONFIG_USER_LANGUAGE already reports)
++  // instead of always answering English.
++  const uint32_t configured = rex::cvar::Query<uint32_t>("user_language");
++  if (configured >= uint32_t(XLanguage::kEnglish) && configured <= 15) return configured;
+   auto desired_language = XLanguage::kEnglish;
+ 
+   // Switch the language based on game region.

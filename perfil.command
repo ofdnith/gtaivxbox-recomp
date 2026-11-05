@@ -66,7 +66,6 @@ amostrar &
 AMOSTRADOR=$!
 
 TRADUCAO=()
-[ -f local/traducao/saida/common.rpf ] && TRADUCAO+=(--gta4_text_override_dir="$PWD/local/traducao/saida")
 echo "Gravando ${TEMPO}s. O jogo vai abrir: jogue normalmente (dirigir, andar, trocar de área)."
 xcrun xctrace record --template 'Time Profiler' "${EXTRA[@]}" --time-limit "${TEMPO}s" \
   --output "$DIR/jogo.trace" --launch -- "$EXE" \

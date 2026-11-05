@@ -3,8 +3,8 @@
 #  1. extrai os textos (american.gxt) da sua ISO e da TU8, com as nossas ferramentas;
 #  2. baixa o modelo Argos Translate inglês→português (Brasil), ~100 MB, só na primeira vez;
 #  3. traduz (retoma de onde parou se for interrompido) e monta os arquivos traduzidos.
-# Tudo fica em local/ (fora do git). O jogo instalado não é alterado: o jogar.command passa
-# --gta4_text_override_dir=local/traducao/saida e o LibertyRecomp (patch 0007) usa esses arquivos.
+# Tudo fica em local/ (fora do git). O jogo instalado não é alterado: o build.sh copia
+# local/traducao/saida para dentro do app e o LibertyRecomp (patches 0007/0009) usa esses arquivos.
 # Uso: duplo clique. Para testar só um pouco: ./traduzir.command 120  (traduz por 120 s)
 cd "$(dirname "$0")"
 LIMITE="${1:-0}"
@@ -35,8 +35,8 @@ etapa "2/6 Extrair textos da ISO e da TU8 (bash tools/verificar_jogo.sh confere 
 bash tools/verificar_jogo.sh
 mkdir -p "$EXT"
 [ -f "$EXT/common.rpf" ] || "$P" tools/extract_iso.py "$ISO" --extrair "$EXT" --filtro '^common\.rpf$'
-[ -f "$EXT/common/text/american.gxt" ] || "$P" tools/rpf.py "$EXT/common.rpf" --extrair "$EXT/common" --filtro '^text/american\.gxt$'
-[ -f "$EXT/tu8/text/american.gxt" ] || "$P" tools/stfs.py "$TU" --extrair "$EXT/tu8" --filtro '^text/american\.gxt$'
+[ -f "$EXT/common/text/italian.gxt" ] || "$P" tools/rpf.py "$EXT/common.rpf" --extrair "$EXT/common" --filtro '^text/(american|italian)\.gxt$'
+[ -f "$EXT/tu8/text/italian.gxt" ] || "$P" tools/stfs.py "$TU" --extrair "$EXT/tu8" --filtro '^text/(american|italian)\.gxt$'
 
 etapa "3/6 Modelo de tradução"
 if [ ! -f "$MODELO/sentencepiece.model" ]; then
@@ -72,16 +72,19 @@ falta=$?
 set -e
 
 etapa "6/6 Montar arquivos traduzidos em $SAIDA"
+# O português ocupa o lugar do italiano: o inglês continua intacto e o app escolhe o idioma
+# pela opção gta4_language (padrão: portugues). O build.sh embute $SAIDA no app.
 mkdir -p "$SAIDA"
-"$P" tools/traduzir.py aplicar --gxt "$EXT/common/text/american.gxt" --saida "$TRAD/american.gxt"
-"$P" tools/traduzir.py aplicar --gxt "$EXT/tu8/text/american.gxt" --saida "$SAIDA/update_american.gxt"
-"$P" tools/rpf.py "$EXT/common.rpf" --trocar "text/american.gxt=$TRAD/american.gxt" --saida "$SAIDA/common.rpf.tmp"
+rm -f "$SAIDA/update_american.gxt"
+"$P" tools/traduzir.py aplicar --gxt "$EXT/common/text/italian.gxt" --base "$EXT/common/text/american.gxt" --saida "$TRAD/italian.gxt"
+"$P" tools/traduzir.py aplicar --gxt "$EXT/tu8/text/italian.gxt" --base "$EXT/tu8/text/american.gxt" --saida "$SAIDA/update_italian.gxt"
+"$P" tools/rpf.py "$EXT/common.rpf" --trocar "text/italian.gxt=$TRAD/italian.gxt" --saida "$SAIDA/common.rpf.tmp"
 mv -f "$SAIDA/common.rpf.tmp" "$SAIDA/common.rpf"
 ls -la "$SAIDA"
 echo
 if [ "$falta" != 0 ]; then
   echo "Tradução parcial (o que falta continua em inglês). Rode de novo para continuar."
 else
-  echo "Tradução completa. Abra o jogo pelo jogar.command (idioma do jogo: English)."
+  echo "Tradução completa. Rode o build.command para embutir no app (o jogo abre em português)."
 fi
 echo "Tempo total: $((SECONDS - t0)) s. Avise o Claude."

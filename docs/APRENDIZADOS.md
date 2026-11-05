@@ -122,3 +122,7 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   "Infernus" → "Inferno", "Iron St" → "St de Ferro"). Objetivos de missão com cores (`~r~…~s~`) e menus
   foram revisados à mão (~3 mil textos) em `local/traducao/correcoes.json`, que vence o cache do modelo.
   O Argos também perdia o "$" de preços ("Camisa~1~").
+- **`XGetLanguage` do SDK rexglue sempre responde inglês** (TODO antigo: "pull from xex header"), mesmo
+  com `user_language` configurado; só o `XCONFIG_USER_LANGUAGE` respeitava a opção. Patch 0009.
+- **Para ter português sem perder o inglês**, a tradução ocupa o slot do italiano (`text/italian.gxt`,
+  montado a partir das chaves do `american.gxt`); o app escolhe o slot via `user_language` (6 = italiano).

@@ -10,9 +10,9 @@ mkdir -p local/logs
 DATA=$(date +%Y%m%d-%H%M%S)
 LOG="local/logs/app-$DATA.log"
 REXLOG="$PWD/local/logs/rex-$DATA.log"
-# Tradução PT-BR (traduzir.command + patch 0007): usa os textos traduzidos se existirem.
+# O idioma vem do próprio app (gta4_language; padrão português). Para jogar em inglês:
+#   ./jogar.command --gta4_language=english
 EXTRA=()
-[ -f local/traducao/saida/common.rpf ] && EXTRA+=(--gta4_text_override_dir="$PWD/local/traducao/saida")
 echo "Abrindo o app — saída em $LOG, log do runtime em local/logs/rex-$DATA.log"
 "$APP/Contents/MacOS/Liberty Recompiled" --diagnostics --diagnostics_categories=logging \
   --log_file="$REXLOG" --log_level=info "${EXTRA[@]}" "$@" > "$LOG" 2>&1

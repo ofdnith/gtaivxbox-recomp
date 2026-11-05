@@ -55,6 +55,17 @@ icd() {  # o carregador Vulkan precisa do manifesto do MoltenVK; o build só o c
     }
 }
 JSON
+  # Tradução PT-BR (traduzir.command): embutida no app, que abre em português (patch 0009).
+  # Arquivos derivados do jogo: ficam só no app local, nunca no git.
+  rm -rf "$APP/Contents/Resources/traducao"
+  if [ -f "$RAIZ/local/traducao/saida/common.rpf" ]; then
+    mkdir -p "$APP/Contents/Resources/traducao"
+    cp "$RAIZ"/local/traducao/saida/common.rpf "$RAIZ"/local/traducao/saida/update_*.gxt \
+      "$APP/Contents/Resources/traducao/" 2>/dev/null
+    echo "tradução PT-BR embutida: $(ls "$APP/Contents/Resources/traducao" | tr '\n' ' ')"
+  else
+    echo "sem tradução em local/traducao/saida (rode o traduzir.command); o app abre em inglês"
+  fi
   # Arquivo novo no pacote quebra o selo: reassina só o pacote, mantendo entitlements e flags
   codesign --force --sign - --preserve-metadata=entitlements,requirements,flags,runtime "$APP"
   echo "manifesto do MoltenVK gravado e app reassinado"
@@ -73,6 +84,6 @@ conferir_app() {
 etapa 1 "Conferir o jogo (SHA-1)"   "$RAIZ/tools/verificar_jogo.sh"
 etapa 2 "Compilador de shaders"     dxc
 etapa 3 "Compilar o app"            app
-etapa 4 "Manifesto Vulkan (ICD)"    icd
+etapa 4 "Manifesto Vulkan + tradução" icd
 etapa 5 "Conferir o app"            conferir_app
 echo; echo "App pronto: $APP"

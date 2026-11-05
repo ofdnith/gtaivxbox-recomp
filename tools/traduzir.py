@@ -212,27 +212,41 @@ def traduzir(modelo, limite_s, lote):
     return restante
 
 
-def aplicar(arq, saida):
+def aplicar(arq, saida, base=None):
+    """Grava `saida` com os textos de `arq` em português.
+
+    Com `base` (o american.gxt), `arq` é o GXT de outro idioma (o italiano, cujo lugar a
+    tradução ocupa): cada chave recebe o português do texto inglês da mesma chave; texto que
+    não se traduz (IDs, músicas) fica como no inglês; chave que só existe em `arq` fica como está.
+    """
     cache = json.load(open(CACHE, encoding="utf-8"))
     if os.path.exists(CORRECOES):
         correcoes = json.load(open(CORRECOES, encoding="utf-8"))
         cache.update({en: para_fonte(pt) for en, pt in correcoes.items()})
     g = gxt.Gxt(open(arq, "rb").read())
+    ingles = {}
+    if base:
+        b = gxt.Gxt(open(base, "rb").read())
+        ingles = {nome: dict(chaves) for nome, chaves in b.tabelas}
     trocas = {}
     sem = 0
     for nome, chaves in g.tabelas:
         tab = {}
         for h, texto in chaves:
-            pt = cache.get(texto) if deve_traduzir(texto) else None
+            origem = ingles.get(nome, {}).get(h, texto) if base else texto
+            pt = cache.get(origem) if deve_traduzir(origem) else None
             if pt:
                 tab[f"{h:08X}"] = pt
-            elif deve_traduzir(texto):
-                sem += 1
+            else:
+                if deve_traduzir(origem):
+                    sem += 1
+                if base and origem is not texto:
+                    tab[f"{h:08X}"] = origem
         trocas[nome] = tab
     n = g.aplicar(trocas)
     os.makedirs(os.path.dirname(os.path.abspath(saida)), exist_ok=True)
     open(saida, "wb").write(g.gravar())
-    print(f"{arq}: {n} textos em português, {sem} ainda em inglês → {saida}")
+    print(f"{arq}: {n} textos trocados, {sem} sem tradução → {saida}")
 
 
 def main():
@@ -240,6 +254,7 @@ def main():
     ap.add_argument("etapa", choices=["preparar", "traduzir", "aplicar"])
     ap.add_argument("--gxt", action="append", default=[])
     ap.add_argument("--saida")
+    ap.add_argument("--base", help="american.gxt de referência ao gravar o GXT de outro idioma")
     ap.add_argument("--modelo")
     ap.add_argument("--limite-s", type=float, default=0, help="para depois de N s (0 = sem limite)")
     ap.add_argument("--lote", type=int, default=48)
@@ -249,7 +264,7 @@ def main():
     elif a.etapa == "traduzir":
         sys.exit(1 if traduzir(a.modelo, a.limite_s, a.lote) else 0)
     else:
-        aplicar(a.gxt[0], a.saida)
+        aplicar(a.gxt[0], a.saida, a.base)
 
 
 if __name__ == "__main__":
