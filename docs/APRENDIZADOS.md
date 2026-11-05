@@ -116,3 +116,9 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
 - **O modelo pula frases quando recebe várias juntas** ("…to apologize. I used you." → só a primeira).
   `tools/traduzir.py` divide sempre por frase, por `~n~` e por `<br/>`.
 - **Velocidade da tradução:** ~45 textos/s no M2 (todos os 34 mil em ~15 min); ~8/s na VM.
+- **O overlay de debug do SDK (F3) não mostra FPS no LibertyRecomp**: ninguém chama
+  `SetGuestFrameStats`, e ele captura a entrada do jogo. O patch 0008 faz um contador próprio (F2).
+- **Revisão da tradução**: nomes de ruas, bairros, carros e rádios ficam em inglês (o Argos traduzia
+  "Infernus" → "Inferno", "Iron St" → "St de Ferro"). Objetivos de missão com cores (`~r~…~s~`) e menus
+  foram revisados à mão (~3 mil textos) em `local/traducao/correcoes.json`, que vence o cache do modelo.
+  O Argos também perdia o "$" de preços ("Camisa~1~").

@@ -27,6 +27,7 @@ import gxt  # noqa: E402
 PASTA = os.environ.get("GTAIV_TRADUCAO", os.path.join(os.path.dirname(AQUI), "local", "traducao"))
 CACHE = os.path.join(PASTA, "cache.json")          # {texto_en: texto_pt}
 REVISAR = os.path.join(PASTA, "revisar.tsv")       # traduções que perderam códigos
+CORRECOES = os.path.join(PASTA, "correcoes.json")  # {texto_en: texto_pt} revisado à mão; vence o cache
 GLOSSARIO = os.path.join(AQUI, "..", "config", "glossario-ptbr.tsv")
 
 # Códigos do GTA IV entre tils: ~n~ (quebra), ~s~/~r~/~b~… (cores), ~z~ (legenda),
@@ -213,6 +214,9 @@ def traduzir(modelo, limite_s, lote):
 
 def aplicar(arq, saida):
     cache = json.load(open(CACHE, encoding="utf-8"))
+    if os.path.exists(CORRECOES):
+        correcoes = json.load(open(CORRECOES, encoding="utf-8"))
+        cache.update({en: para_fonte(pt) for en, pt in correcoes.items()})
     g = gxt.Gxt(open(arq, "rb").read())
     trocas = {}
     sem = 0
