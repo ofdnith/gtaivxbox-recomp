@@ -170,3 +170,20 @@ e as métricas do sistema bastaram.
 - Conferir os textos dentro do jogo (menus, legendas, missões) e anotar o que ficou ruim.
 - Medir 5 min com o `perfil.command` para ver o efeito do 0006 no swap e no FPS.
 - Fonte com ã/õ (`fonts.xtd`).
+
+## 2026-11-05 (manhã) · Revisão da tradução + contador de FPS
+
+**Feito**
+- Revisão: detectores automáticos (códigos perdidos, texto encurtado, repetições, sem tradução) e
+  revisão manual de ~3 mil textos visíveis: 1.122 objetivos de missão/avisos com cores e ~1.900
+  menus, estatísticas, roupas, mensagens e manchetes. Ruas, bairros, carros, rádios e toques ficam em
+  inglês. Tudo em `local/traducao/correcoes.json` (fora do git), aplicado por cima do cache do Argos.
+- Patch `libertyrecomp/0008`: contador de FPS em F2 (fn+F2), verde/amarelo/vermelho, sem capturar
+  entrada. Primeira versão não compilou (`Window::presenter()` é protegido); corrigida.
+
+**Prova (Mac)**: `build.command` passou com 0001–0008 (app arm64 assinado). `common.rpf` traduzido
+regerado com as correções.
+
+**Pendente**
+- Ver o contador e as correções dentro do jogo (a tela do Mac bloqueou antes do teste).
+- Diálogos (~23 mil falas) continuam só com o Argos; revisar por amostragem se o usuário apontar.
