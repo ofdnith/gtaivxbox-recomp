@@ -110,3 +110,9 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   ao contrário de uma das regras publicadas. `tools/stfs.py` testa os dois e valida o índice.
 - **As sandboxes do Claude (nuvem e VM do Mac) não alcançam `argos-net.com`** nem o Hugging Face:
   o modelo de tradução tem de ser baixado no próprio Mac (`traduzir.command`).
+- **Modelo Argos com CTranslate2 direto: não usar `sp.decode` na saída.** O vocabulário de saída não
+  é o do SentencePiece de entrada; `sp.decode` deixa "▁" no texto e as palavras saem coladas
+  ("Erroaoler o DVD"). Juntar os tokens e trocar "▁" por espaço.
+- **O modelo pula frases quando recebe várias juntas** ("…to apologize. I used you." → só a primeira).
+  `tools/traduzir.py` divide sempre por frase, por `~n~` e por `<br/>`.
+- **Velocidade da tradução:** ~45 textos/s no M2 (todos os 34 mil em ~15 min); ~8/s na VM.

@@ -128,15 +128,14 @@ def salvar(cache):
 
 
 def frases(texto):
-    """Divide em pedaços que o modelo traduz bem: por ~n~ e, se longo, por frase."""
-    partes = re.split(r"(~n~)", texto)
+    """Divide por ~n~ e por frase: com várias frases juntas o modelo costuma pular algumas."""
     saida = []
-    for p in partes:
-        if p == "~n~" or len(p) < 220:
+    for p in re.split(r"(~n~|<br\s*/?>)", texto):
+        if re.fullmatch(r"~n~|<br\s*/?>", p):
             saida.append(p)
         else:
-            saida.extend(re.split(r"(?<=[.!?])(\s+)", p))
-    return saida
+            saida.extend(re.split(r"(?<=[.!?])(\s+)(?=[\"'(\[A-Z0-9~¡¿])", p))
+    return [x for x in saida if x]
 
 
 def traduzir(modelo, limite_s, lote):
@@ -161,7 +160,7 @@ def traduzir(modelo, limite_s, lote):
         for t in grupo:
             itens = []
             for p in frases(t):
-                if p == "~n~" or not re.search(r"[A-Za-z]", CODIGO.sub("", p)):
+                if re.fullmatch(r"~n~|<br\s*/?>", p) or not re.search(r"[A-Za-z]", CODIGO.sub("", p)):
                     itens.append(("fixo", p))
                     continue
                 # Códigos e espaços no começo/fim (~z~, ~s~ …) ficam de fora da tradução.
@@ -173,7 +172,9 @@ def traduzir(modelo, limite_s, lote):
             mapa.append(itens)
         res = tr.translate_batch([sp.encode(p, out_type=str) for p in pecas], beam_size=2,
                                  max_decoding_length=384, max_batch_size=64)
-        saidas = [sp.decode(r.hypotheses[0]) for r in res]
+        # O vocabulário de saída do modelo não é o do SentencePiece de entrada: sp.decode deixa
+        # "▁" no texto (e o filtro da fonte apagava, colando as palavras). Junta à mão.
+        saidas = ["".join(r.hypotheses[0]).replace("\u2581", " ").strip() for r in res]
         for t, itens in zip(grupo, mapa):
             montado, problema = [], False
             for item in itens:
@@ -182,6 +183,10 @@ def traduzir(modelo, limite_s, lote):
                     continue
                 _, k, guard, ie, fe = item
                 txt = restaurar(saidas[k], guard)
+                # O modelo põe ponto final em rótulos curtos ("Shotgun" → "Espingarda.").
+                orig = pecas[k].rstrip()
+                if txt.endswith(".") and not txt.endswith("..") and not orig.endswith((".", "!", "?", ":")):
+                    txt = txt[:-1]
                 if not ok(txt, guard):
                     problema = True
                 montado.append(ie + txt + fe)
