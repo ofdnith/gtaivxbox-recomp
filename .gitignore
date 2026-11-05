@@ -30,3 +30,6 @@ generated/
 
 # macOS
 .DS_Store
+
+# Gravações do Instruments
+*.trace
