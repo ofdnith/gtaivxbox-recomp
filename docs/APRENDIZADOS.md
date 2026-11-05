@@ -73,3 +73,8 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
 - **`--perf_log_csv` não faz nada no LibertyRecomp**: a opção existe no SDK, mas ninguém chama
   `SetCsvLogPath`/`WriteCsvFrame`. E a categoria `native-profiler` faz amostragem profunda de memória a
   cada 1000 ms, o que pode causar engasgo; não ligar sem necessidade.
+- **Engasgo de 250–300 ms a cada segundo = `PhysicalDeviceInventory::Refresh`** (SDK rexglue): a cada
+  1000 ms a thread da interface varria todos os dispositivos HID com `IORegistryEntryCreateCFProperties`.
+  Achado com `perfil.command` (Instruments/Time Profiler) + análise por janelas de 100 ms da thread
+  principal. Patch `libertyrecomp/0004` (intervalo de 60 s; troca de dispositivo já marca para atualizar).
+  A partição de cache (patch 0003) não era a causa.

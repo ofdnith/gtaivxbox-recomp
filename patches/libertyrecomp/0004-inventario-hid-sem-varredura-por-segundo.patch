@@ -1,0 +1,18 @@
+diff --git a/glue/rexglue-sdk-main/src/input/sdl/physical_device_inventory.cpp b/glue/rexglue-sdk-main/src/input/sdl/physical_device_inventory.cpp
+index 5b31a9f..41608bd 100644
+--- a/glue/rexglue-sdk-main/src/input/sdl/physical_device_inventory.cpp
++++ b/glue/rexglue-sdk-main/src/input/sdl/physical_device_inventory.cpp
+@@ -30,7 +30,12 @@
+ namespace rex::input::sdl {
+ namespace {
+ 
+-constexpr uint64_t kInventoryRefreshIntervalMs = 1000;
++// gtaivxbox-recomp patch 0004: was 1000 ms. On macOS the refresh walks every
++// IOHID service and copies all of its registry properties on the UI thread,
++// which took 250-300 ms on a MacBook Air with external devices and froze
++// presentation once per second. Hotplug events already mark the inventory
++// dirty (SDL_EVENT_*_ADDED/REMOVED), so the periodic pass is only a fallback.
++constexpr uint64_t kInventoryRefreshIntervalMs = 60000;
+ 
+ bool IsXTestDevice(const char* name) {
+   return name && std::string_view(name).find("XTEST") != std::string_view::npos;
