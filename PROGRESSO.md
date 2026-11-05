@@ -187,3 +187,13 @@ regerado com as correções.
 **Pendente**
 - Ver o contador e as correções dentro do jogo (a tela do Mac bloqueou antes do teste).
 - Diálogos (~23 mil falas) continuam só com o Argos; revisar por amostragem se o usuário apontar.
+
+## 2026-11-05 (manhã) · Português nativo + Ultra Low
+
+- Patch 0009: app abre em português (slot do italiano, tradução embutida no app); inglês preservado
+  (`gta4_language`). Prova: log `Language: portugues (user_language=6)` e override do `common.rpf`.
+- Diagnóstico de desempenho (logs de 04:29 e 04:33): FPS limitado pela CPU — 63 FPS com ~2.300
+  draws, 18–24 com 5.000–8.000, igual em qualquer resolução.
+- Patch 0010: "Graphics Preset → Ultra Low (Mac 8 GB)" no menu de vídeo. `build.command` OK (0001–0010).
+- Pendente: medir o Ultra Low; legendas (conferir opção "Legendas" no menu de áudio/tela); otimizar o
+  custo por draw no renderizador Metal (perfil focado numa cena pesada).
