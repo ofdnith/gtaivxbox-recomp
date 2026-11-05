@@ -1,0 +1,17 @@
+diff --git a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
+index c6ba903..ea927ce 100644
+--- a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
++++ b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
+@@ -42,7 +42,11 @@
+ #include <network/community_multiplayer.h>
+ #include <network/gta4_voice_audio.h>
+ 
+-REXCVAR_DEFINE_STRING(gta4_multiplayer_backend, "community", "GTA IV/Multiplayer",
++// gtaivxbox-recomp patch 0005: default to offline. Online play is out of scope for
++// this project, and "community" retried a title-profile fetch every 5 s and tried
++// to reach a session server at startup. Pass --gta4_multiplayer_backend=community
++// to restore the upstream behaviour.
++REXCVAR_DEFINE_STRING(gta4_multiplayer_backend, "offline", "GTA IV/Multiplayer",
+                       "Compatibility service: offline, lan, or community")
+     .allowed({"offline", "lan", "community"})
+     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
