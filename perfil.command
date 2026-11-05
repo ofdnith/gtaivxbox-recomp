@@ -9,6 +9,7 @@
 #   instrumentos.txt    instrumentos disponíveis neste Xcode
 # Uso: duplo clique (ou ./perfil.command 120 para gravar 120 s)
 cd "$(dirname "$0")"
+export LC_ALL=C   # ps/sysctl com ponto decimal (o macOS em pt-BR usa vírgula e quebra o CSV)
 TEMPO="${1:-300}"
 APP="local/build/darwin-$(uname -m)/lr-rexglue/LibertyRecomp/Liberty Recompiled.app"
 EXE="$APP/Contents/MacOS/Liberty Recompiled"

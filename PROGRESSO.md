@@ -95,3 +95,27 @@ no SPIR-V); patch `libertyrecomp/0002` (overrides GLSL sem `-Os`); `plume/contri
 abre o app e grava a saída em `local/logs/app-*.log`.
 
 **Próximo passo:** rodar o `jogar.command`, ler o log e seguir para o instalador (ISO + TU8).
+
+## 2026-11-04 (noite) · Jogo rodando no Mac; engasgo resolvido
+
+**Estado:** o GTA IV instala pelo instalador do LibertyRecomp (ISO + TU8) e roda no MacBook Air M2
+(8 GB, macOS 26.5.2) com o renderizador **Metal** + MetalFX.
+
+**Feito**
+- Vulkan não iniciava (`ErrorIncompatibleDriver`): o `build.sh` grava o manifesto ICD do MoltenVK.
+- Log só existe com `--diagnostics`: o `jogar.command` liga o log em nível info.
+- **Engasgo de ~250 ms a cada 1 s.** Medido com o Instruments (`perfil.command`): a thread da
+  interface varria todos os dispositivos HID a cada 1000 ms. Patch `libertyrecomp/0004`.
+  Prova: janelas de 100 ms com a thread principal travada caíram de 71 (em 28 s) para 3 (em 64 s);
+  tempo na varredura HID de 258 ms para 9 ms. O usuário confirmou que ficou liso.
+- Patch `libertyrecomp/0005`: online desligado por padrão (o padrão buscava um perfil online a cada 5 s).
+- Patch 0003 (partições de cache) **removido**: causava erro de "disco sujo" na abertura.
+- `perfil.command`: grava 5 min com Instruments (CPU, temperatura, travadas, Metal, GPU) e métricas do
+  Mac a cada 2 s (CPU/memória do jogo, pressão de memória, swap, GPU, limite térmico).
+
+**Pendente**
+- Medição de 5 min completa (a primeira parou no erro do patch 0003).
+- Investigar `XThread2340B`: ~33% de um núcleo na gravação de 90 s (trabalho real ou espera ativa?).
+- Rotas de teste automáticas (M3+) para travar regressões de desempenho e de imagem.
+
+**Próximo passo:** rodar o `perfil.command` de 5 min e analisar as métricas.
