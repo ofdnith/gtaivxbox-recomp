@@ -1,0 +1,59 @@
+diff --git a/glue/rexglue-sdk-main/src/system/runtime.cpp b/glue/rexglue-sdk-main/src/system/runtime.cpp
+index 0184328..bc36e21 100644
+--- a/glue/rexglue-sdk-main/src/system/runtime.cpp
++++ b/glue/rexglue-sdk-main/src/system/runtime.cpp
+@@ -9,6 +9,7 @@
+  *              See LICENSE file in the project root for full license text.
+  */
+ 
++#include <array>
+ #include <rex/chrono/clock.h>
+ #include <rex/cvar.h>
+ #include <rex/diagnostics/gta4_transition.h>
+@@ -34,6 +35,9 @@ REXCVAR_DEFINE_STRING(user_data_root, "", "Runtime", "Override user data path");
+ REXCVAR_DEFINE_STRING(update_data_root, "", "Runtime", "Override update data path");
+ REXCVAR_DEFINE_STRING(cache_root, "", "Runtime", "Override shader cache path");
+ REXCVAR_DEFINE_STRING(metadata_root, "", "Runtime", "Override metadata path");
++REXCVAR_DEFINE_BOOL(hdd_cache_partitions, true, "Runtime",
++                    "gtaivxbox-recomp: back the Xbox 360 HDD cache partitions (cache:, cache1:) "
++                    "with writable host folders; GTA IV streams world data through them")
+ REXCVAR_DEFINE_STRING(saved_game_root, "", "Runtime", "Override loose saved-game path")
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+ 
+@@ -341,6 +345,36 @@ bool Runtime::SetupVfs() {
+     }
+   }
+ 
++  // gtaivxbox-recomp patch 0003: writable HDD cache partitions.
++  // Upstream leaves cache: unresolved ("device not found"). GTA IV then has no
++  // HDD cache and re-reads streamed map data from the disc image all the time.
++  // These devices must be registered before the Harddisk0 NullDevice below,
++  // because the VFS resolves devices in registration order.
++  if (REXCVAR_GET(hdd_cache_partitions)) {
++    const auto hdd_root =
++        std::filesystem::absolute((cache_root_.empty() ? user_data_root_ : cache_root_) / "hdd");
++    const std::array<std::array<const char*, 3>, 2> partitions{{
++        {"\\Device\\Harddisk0\\HostCache0", "cache:", "cache0"},
++        {"\\Device\\Harddisk0\\HostCache1", "cache1:", "cache1"},
++    }};
++    for (const auto& [device_path, link, folder] : partitions) {
++      std::error_code error;
++      const auto host = hdd_root / folder;
++      std::filesystem::create_directories(host, error);
++      if (error) {
++        REXSYS_ERROR("Runtime::SetupVfs: cannot create {}: {}", host.string(), error.message());
++        continue;
++      }
++      auto cache_device = std::make_unique<rex::filesystem::HostPathDevice>(device_path, host, false);
++      if (cache_device->Initialize() && file_system_->RegisterDevice(std::move(cache_device))) {
++        file_system_->RegisterSymbolicLink(link, device_path);
++        REXSYS_INFO("  Mounted {} at {}", host.string(), link);
++      } else {
++        REXSYS_ERROR("Runtime::SetupVfs: failed to mount {}", link);
++      }
++    }
++  }
++
+   // Setup NullDevice for raw HDD partition accesses
+   // Cache/STFC code baked into games tries reading/writing to these
+   // Using a NullDevice returns success to all IO requests, allowing games

@@ -67,3 +67,9 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
 - **`Failed to create a Vulkan instance: ErrorIncompatibleDriver`**: o app leva `libMoltenVK.dylib`,
   mas o `MoltenVK_icd.json` só é copiado de um Vulkan SDK/Homebrew `molten-vk`. O `build.sh` grava o
   manifesto em `Contents/Resources/vulkan/share/vulkan/icd.d/` e reassina o pacote.
+- **Engasgo a cada segundo no Mac**: o log mostrava `ResolvePath(cache:\) failed - device not found`.
+  O LibertyRecomp não monta as partições de cache do HD do Xbox, que o GTA IV usa no streaming do
+  mapa. Patch `libertyrecomp/0003` monta `cache:`/`cache1:` em pastas reais.
+- **`--perf_log_csv` não faz nada no LibertyRecomp**: a opção existe no SDK, mas ninguém chama
+  `SetCsvLogPath`/`WriteCsvFrame`. E a categoria `native-profiler` faz amostragem profunda de memória a
+  cada 1000 ms, o que pode causar engasgo; não ligar sem necessidade.
