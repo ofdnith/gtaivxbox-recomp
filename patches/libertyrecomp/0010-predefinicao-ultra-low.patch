@@ -1,0 +1,97 @@
+diff --git a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
+index dd3ff91..721bb7d 100644
+--- a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
++++ b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
+@@ -109,6 +109,15 @@ class FpsCounterDialog final : public rex::ui::ImGuiDialog {
+ REXCVAR_DEFINE_STRING(gta4_text_override_dir, "", "GTA IV/Language",
+                       "Folder with translated common.rpf and update_<language>.gxt; empty = off");
+ 
++// Predefinição "Ultra Low" (patch 0010) para o MacBook Air de 8 GB. No Mac o gargalo é a CPU
++// (cada draw custa no thread de renderização), não a resolução: corta o que multiplica draws
++// (distância de visão e de sombra acima do console, reflexos) e efeitos de pós-processamento.
++// Aplicada ao abrir o jogo, antes de o renderizador ler as opções.
++REXCVAR_DEFINE_STRING(gta4_graphics_preset, "custom", "GTA IV/Graphics",
++                      "Graphics preset applied at launch: custom or ultra_low")
++    .allowed({"custom", "ultra_low"})
++    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
++
+ // Idioma (patch 0009). "portugues" usa a tradução embutida no app
+ // (Contents/Resources/traducao), que ocupa o lugar do italiano no jogo.
+ REXCVAR_DEFINE_STRING(gta4_language, "portugues", "GTA IV/Language",
+@@ -124,6 +133,24 @@ std::filesystem::path TextOverrideRoot() {
+   return rex::filesystem::GetExecutableFolder().parent_path() / "Resources" / "traducao";
+ }
+ 
++void ApplyGraphicsPreset() {
++  if (REXCVAR_GET(gta4_graphics_preset) != "ultra_low") return;
++  static constexpr std::pair<const char*, const char*> kUltraLow[] = {
++      {"gta4_draw_distance_scale", "1.0"},      // distância do console (padrão do LR: 3,0)
++      {"gta4_shadow_distance_scale", "1.0"},    // sombras até onde o console vai (padrão: 2,0)
++      {"gta4_shadow_map_base_size", "256"},
++      {"gta4_drawable_reference_limit", "13000"},
++      {"gta4_reflection_resolution", "original"},
++      {"gta4_reflection_aa", "off"},
++      {"gta4_motion_blur", "false"},
++      {"gta4_modern_shaders", "false"},
++      {"gta4_texture_filtering", "bilinear"},
++      {"gta4_anisotropic_filtering", "1x"},
++  };
++  for (const auto& [name, value] : kUltraLow) rex::cvar::SetFlagByName(name, value);
++  REXLOG_INFO("Graphics preset: ultra_low applied");
++}
++
+ void ApplyLanguage() {
+   std::string language = REXCVAR_GET(gta4_language);
+   std::error_code ec;
+@@ -781,6 +808,7 @@ std::optional<rex::PathConfig> GTA4App::OnFinalizePaths(
+ }
+ 
+ void GTA4App::OnPreSetup(rex::RuntimeConfig& config) {
++  ApplyGraphicsPreset();
+   rex::input::mnk::SetNativeControllerCompatibilityBindings(
+       gta4::input::KeyboardControllerBindings());
+   if (!config.graphics && config.gpu_plugin.empty()) {
+diff --git a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_frontend_hooks.cpp b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_frontend_hooks.cpp
+index b63d73e..6b433bd 100644
+--- a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_frontend_hooks.cpp
++++ b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_frontend_hooks.cpp
+@@ -206,6 +206,9 @@ enum class TextId : uint8_t {
+   kUltraPerformance,
+   kFsr3FrameGeneration,
+   kDlssFrameGeneration,
++  kGraphicsPresetLabel,  // patch 0010
++  kCustomPreset,
++  kUltraLowPreset,
+   kCount,
+ };
+ 
+@@ -403,6 +406,10 @@ constexpr std::array kShadowChoices = {
+     Choice{"512", TextId::kHigh},
+     Choice{"1024", TextId::kUltra},
+ };
++constexpr std::array kPresetChoices = {
++    Choice{"custom", TextId::kCustomPreset},
++    Choice{"ultra_low", TextId::kUltraLowPreset},
++};
+ constexpr std::array kSettings = {
+     Setting{"LR_RENDERER", TextId::kRendererLabel, "gpu_plugin", kRendererChoices.data(),
+             kRendererChoices.size(), true},
+@@ -412,6 +419,8 @@ constexpr std::array kSettings = {
+             kResolutionChoices.size(), true},
+     Setting{"LR_ASPECT", TextId::kAspectLabel, "gta4_aspect_ratio", kAspectChoices.data(),
+             kAspectChoices.size(), true},
++    Setting{"LR_PRESET", TextId::kGraphicsPresetLabel, "gta4_graphics_preset",
++            kPresetChoices.data(), kPresetChoices.size(), true},
+     Setting{"LR_DRAW_DIST", TextId::kDrawDistanceLabel, "gta4_draw_distance_scale", nullptr,
+             gta4::draw_distance::kSliderPositions, false, SettingBinding::kDrawDistanceSlider},
+     Setting{"LR_HDR", TextId::kHdrLabel, "gta4_native_hdr_mode", kHdrChoices.data(),
+@@ -598,6 +607,9 @@ constexpr std::array<std::string_view, static_cast<size_t>(TextId::kCount)> kStr
+     "Ultra Performance",
+     "FSR 2x",
+     "DLSS 2x",
++    "Graphics Preset",
++    "Custom",
++    "Ultra Low (Mac 8 GB)",
+ };
+ 
+ struct NativePageState {

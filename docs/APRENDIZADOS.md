@@ -126,3 +126,8 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   com `user_language` configurado; só o `XCONFIG_USER_LANGUAGE` respeitava a opção. Patch 0009.
 - **Para ter português sem perder o inglês**, a tradução ocupa o slot do italiano (`text/italian.gxt`,
   montado a partir das chaves do `american.gxt`); o app escolhe o slot via `user_language` (6 = italiano).
+- **No MacBook Air o FPS é limitado pela CPU, não pela GPU**: no log, 63 FPS com ~2.300 draws e 18–24 FPS
+  com 5.000–8.000 draws, em qualquer resolução. O custo é por draw no thread de renderização do jogo
+  (`Renderer::State::Draw`: comparação/cópia de buffers, hash de constantes, chamadas Objective-C), sem
+  um ponto único quente. O que mais multiplica draws: `gta4_draw_distance_scale` (padrão 3,0) e
+  `gta4_shadow_distance_scale` (padrão 2,0, fora do menu) → patch 0010.
