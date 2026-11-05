@@ -16,7 +16,7 @@ index 0184328..bc36e21 100644
  REXCVAR_DEFINE_STRING(metadata_root, "", "Runtime", "Override metadata path");
 +REXCVAR_DEFINE_BOOL(hdd_cache_partitions, true, "Runtime",
 +                    "gtaivxbox-recomp: back the Xbox 360 HDD cache partitions (cache:, cache1:) "
-+                    "with writable host folders; GTA IV streams world data through them")
++                    "with writable host folders; GTA IV streams world data through them");
  REXCVAR_DEFINE_STRING(saved_game_root, "", "Runtime", "Override loose saved-game path")
      .lifecycle(rex::cvar::Lifecycle::kInitOnly);
  
