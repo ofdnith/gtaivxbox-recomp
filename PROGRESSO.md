@@ -153,3 +153,20 @@ e as métricas do sistema bastaram.
 - Telas com texto desenhado em textura (carregamento, logos) continuam em inglês; vozes também.
 
 **Próximo passo:** build → traduzir → jogar → perfil.
+
+## 2026-11-05 · Build com 0006/0007 e tradução completa
+
+**Prova (Mac)**
+- `build.command` passou com os patches 0006 e 0007 (app assinado, arm64).
+- Log ao abrir: `gta4-metal-memory: texture-budget=805306368 vertex-cache-budget=268435456
+  physical=8589934592` e `Text override: game:\common.rpf -> local/traducao/saida/common.rpf`
+  (e o `update:\text\american.gxt` da TU8). O jogo abre e roda a abertura normalmente.
+- `traduzir.command`: 33.959 textos únicos traduzidos em ~15 min no M2 (~45/s); 33.771 strings do
+  disco + 64 da TU8 em português; 28 marcadas para revisão (`local/traducao/revisar.tsv`).
+- Correções na primeira rodada: espaços sumindo (saída do modelo), frases puladas (agora divide por
+  frase), `<br/>` preservado, nomes de músicas do ZiT! mantidos em inglês.
+
+**Pendente**
+- Conferir os textos dentro do jogo (menus, legendas, missões) e anotar o que ficou ruim.
+- Medir 5 min com o `perfil.command` para ver o efeito do 0006 no swap e no FPS.
+- Fonte com ã/õ (`fonts.xtd`).

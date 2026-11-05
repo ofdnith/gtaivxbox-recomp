@@ -55,6 +55,8 @@ def para_fonte(texto):
 
 
 def deve_traduzir(texto):
+    if texto.lstrip().lower().startswith("zit!"):  # nomes de músicas e artistas (app ZiT!)
+        return False
     sem_codigo = CODIGO.sub(" ", texto)
     if not re.search(r"[a-z]{2}", sem_codigo):   # IDs (EC1_B_WA), números, só códigos
         return False
@@ -217,7 +219,7 @@ def aplicar(arq, saida):
     for nome, chaves in g.tabelas:
         tab = {}
         for h, texto in chaves:
-            pt = cache.get(texto)
+            pt = cache.get(texto) if deve_traduzir(texto) else None
             if pt:
                 tab[f"{h:08X}"] = pt
             elif deve_traduzir(texto):
