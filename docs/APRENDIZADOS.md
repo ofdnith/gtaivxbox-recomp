@@ -83,3 +83,30 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   ("disco sujo") logo depois do menu. Sem partição, o jogo segue sem cache e roda normalmente.
 - **Processos presos do jogo**: uma gravação interrompida pode deixar o `Liberty Recompiled`
   aberto sem janela. Ele precisa ser fechado com ⌥⌘Esc antes de abrir de novo.
+
+## 2026-11-04 · Otimização e tradução
+
+- **O cache de texturas Metal do LibertyRecomp cresce sem liberar até 2 GiB** (`min(2 GiB,
+  recommendedMaxWorkingSetSize/2)`), e o de conversões de vértice até 512 MiB. Num Mac de 8 GB isso
+  chegou a ~1 GB em 8 min (zero evicções) e o swap dobrou. Patch `libertyrecomp/0006` limita a
+  768/256 MiB em Macs de até 8 GB.
+- **O FPS real fica no log**: `gta4-metal: frame=N` sai a cada 300 quadros; FPS = Δframe/Δtempo.
+  Com a geração de quadros do MetalFX ligada, a tela mostra o dobro do que o jogo renderiza.
+- **A thread `XThread2340B` é a de renderização do jogo**: o renderizador Metal roda dentro dela
+  (`Renderer::Submit/Draw`). Não é espera ativa.
+- **Os padrões gráficos do LibertyRecomp são acima do console**: reflexos em 1080p, distância de
+  sombra ×2 e mapa de sombra 512 (cache de 4096²). No MacBook Air vale baixar no menu.
+- **No `perfil.command`, `pgrep -f "MacOS/Liberty Recompiled"` acha o próprio `xctrace`** (o caminho
+  está na linha de comando dele) e as métricas do jogo saem zeradas. Usar `ps -axo pid=,comm=`.
+  `pgrep -x` também falha: o nome do processo no macOS é cortado em 16 caracteres.
+- **Instrumentos "Metal Application" e "GPU" no `xctrace` de 5 min**: o trace não chegou a ser salvo.
+- **Os textos do GTA IV ficam em `common.rpf` → `text/american.gxt`** (8 bits, Latin-1, 524
+  tabelas, ~57 mil strings, ~34 mil únicas). A TU8 traz um `text/american.gxt` extra de tabela única
+  (cabeçalho + TKEY, sem TABL). O índice do RPF2 é AES-256-ECB em 16 passadas; a chave é lida em
+  tempo de execução do arquivo local do LibertyRecomp e nunca entra no repositório.
+- **A fonte do jogo não tem ã/õ** (`common/data/fonts.dat`, seção `[MAP]`: tem á â à é ê í ó ô ú
+  ç ü). Na v1 da tradução ã→â e õ→ô; para ter o til é preciso editar a textura `fonts.xtd`.
+- **STFS da TU8**: com cabeçalho 0xAD0E o bloco 0 fica em 0xC000 (espaçamento sem deslocamento),
+  ao contrário de uma das regras publicadas. `tools/stfs.py` testa os dois e valida o índice.
+- **As sandboxes do Claude (nuvem e VM do Mac) não alcançam `argos-net.com`** nem o Hugging Face:
+  o modelo de tradução tem de ser baixado no próprio Mac (`traduzir.command`).

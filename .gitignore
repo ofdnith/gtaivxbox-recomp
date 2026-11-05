@@ -25,6 +25,8 @@ generated/
 *.mov
 *.bin
 *.cso
+*.gxt
+*.argosmodel
 *.fxc
 *.app/
 
@@ -33,3 +35,6 @@ generated/
 
 # Gravações do Instruments
 *.trace
+
+# Python
+__pycache__/

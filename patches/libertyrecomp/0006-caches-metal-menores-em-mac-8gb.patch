@@ -1,0 +1,51 @@
+diff --git a/glue/rexglue-sdk-main/src/graphics/gta4_metal/resources.mm b/glue/rexglue-sdk-main/src/graphics/gta4_metal/resources.mm
+index 8dc9427..c7814df 100644
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/resources.mm
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/resources.mm
+@@ -2,10 +2,32 @@
+ #include "resource_state.h"
+ #include "guest_state.h"
+ #include <rex/cvar.h>
++#include <rex/logging.h>
+ #include <algorithm>
+ #include <bit>
+ #include <fmt/format.h>
+ #include <limits>
++#import <Foundation/Foundation.h>
++
++// Limites de memória dos caches Metal. Num Mac de 8 GB os padrões (texturas até 2 GiB,
++// conversões de vértice até 512 MiB) empurram o sistema para o swap; o Xbox 360 inteiro
++// tem 512 MiB, então caches menores ainda cobrem a cena com folga.
++REXCVAR_DEFINE_UINT32(gta4_metal_texture_budget_mb, 0, "GTA IV/Graphics/Memory",
++                      "Metal texture cache limit in MiB; 0 = automatic (768 on Macs with 8 GB "
++                      "or less, otherwise up to 2048)");
++REXCVAR_DEFINE_UINT32(gta4_metal_vertex_cache_budget_mb, 0, "GTA IV/Graphics/Memory",
++                      "Metal vertex conversion cache limit in MiB; 0 = automatic (256 on Macs "
++                      "with 8 GB or less, otherwise 512)");
++
++namespace {
++bool SmallMemoryMac() {
++  return [NSProcessInfo processInfo].physicalMemory <= 8ull * 1024ull * 1024ull * 1024ull;
++}
++size_t BudgetFromCvar(uint32_t mb, size_t small_default, size_t large_default) {
++  if (mb) return size_t(mb) * 1024ull * 1024ull;
++  return SmallMemoryMac() ? small_default : large_default;
++}
++}  // namespace
+ 
+ namespace rex::graphics::gta4_metal {
+ ResourceStore::State::State(std::shared_ptr<ui::metal::MetalContext> c,GuestMemory m)
+@@ -19,6 +41,13 @@ ResourceStore::ResourceStore(std::shared_ptr<ui::metal::MetalContext> context, G
+   state_->buffer_capture_budget = std::min(buffer_capture_budget, kDefaultBufferCaptureBudget);
+   state_->texture_budget = std::min(texture_budget, state_->texture_budget);
+   state_->vertex_conversion_budget = std::min(vertex_conversion_budget, State::kVertexConversionBudget);
++  state_->texture_budget = std::min(state_->texture_budget,
++      BudgetFromCvar(REXCVAR_GET(gta4_metal_texture_budget_mb), 768ull << 20, 2048ull << 20));
++  state_->vertex_conversion_budget = std::min(state_->vertex_conversion_budget,
++      BudgetFromCvar(REXCVAR_GET(gta4_metal_vertex_cache_budget_mb), 256ull << 20, 512ull << 20));
++  REXLOG_INFO("gta4-metal-memory: texture-budget={} vertex-cache-budget={} physical={}",
++              state_->texture_budget, state_->vertex_conversion_budget,
++              uint64_t([NSProcessInfo processInfo].physicalMemory));
+ }
+ ResourceStore::~ResourceStore()=default;
+ 

@@ -119,3 +119,37 @@ abre o app e grava a saída em `local/logs/app-*.log`.
 - Rotas de teste automáticas (M3+) para travar regressões de desempenho e de imagem.
 
 **Próximo passo:** rodar o `perfil.command` de 5 min e analisar as métricas.
+
+## 2026-11-04 (madrugada) · Otimização de memória + tradução PT-BR (preparada)
+
+**Medição de 5 min (`perfil.command`)**: o trace do Instruments não foi salvo, mas o log do runtime
+e as métricas do sistema bastaram.
+- FPS renderizado (`gta4-metal: frame=`): ~30 no menu, 19–28 no começo do jogo, **8–15 depois de
+  5 min** (com geração de quadros MetalFX ligada, a tela mostra o dobro).
+- Swap de 3,3 → 6,5 GB; memória livre mínima 24%; GPU média 62% (não é o gargalo); sem limite térmico.
+- Caches Metal sem nunca liberar: texturas 597 MB (limite 2 GiB), conversões de vértice 406 MB
+  (limite 512 MiB), 0 evicções. A queda de FPS acompanha o crescimento do swap.
+- 572 esperas de compilação de pipeline na primeira vez que cada shader aparece (o macOS guarda o
+  resultado; nas próximas aberturas deve sumir).
+
+**Feito**
+- Patch `libertyrecomp/0006`: caches Metal limitados a 768 MiB (texturas) e 256 MiB (vértices) em
+  Macs de até 8 GB, com opções para ajustar e uma linha `gta4-metal-memory` no log.
+- `perfil.command`: PID do jogo certo (antes pegava o `xctrace`) e sem os instrumentos que impediam
+  salvar o trace.
+- Tradução: ferramentas nossas para ler a ISO (`tools/extract_iso.py`, XDVDFS), os pacotes RPF2
+  (`tools/rpf.py`, com troca de arquivo e índice recifrado), a TU (`tools/stfs.py`) e os textos GXT
+  (`tools/gxt.py`). Prova no Mac: os 5 GXT do disco e o da TU8 regravam **byte a byte idênticos**; um
+  `common.rpf` com o `american.gxt` trocado lê de volta igual. 33.959 textos únicos para traduzir.
+- `tools/traduzir.py` + `traduzir.command`: Argos Translate en→pt_BR offline (CTranslate2), glossário
+  `config/glossario-ptbr.tsv`, códigos `~…~` protegidos, cache retomável, ã/õ → â/ô (a fonte não tem).
+- Patch `libertyrecomp/0007`: `gta4_text_override_dir` faz o jogo ler o `common.rpf` traduzido sem
+  mexer no jogo instalado; `jogar.command`/`perfil.command` ligam sozinhos.
+
+**Pendente**
+- Rodar o `build.command` (patches 0006/0007) e o `traduzir.command` no Mac (o modelo só baixa de lá).
+- Medir de novo 5 min com o 0006 e comparar swap e FPS.
+- Ver a tradução no jogo; revisar `local/traducao/revisar.tsv`; editar `fonts.xtd` para ter ã/õ.
+- Telas com texto desenhado em textura (carregamento, logos) continuam em inglês; vozes também.
+
+**Próximo passo:** build → traduzir → jogar → perfil.

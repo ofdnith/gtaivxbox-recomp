@@ -32,8 +32,9 @@ while IFS= read -r f; do
   [ "$(wc -c <"$f")" -le 1048576 ] || falha "maior que 1 MB" "$f"
   # LICENSE e LICENSES/ são texto; o resto também tem de ser texto
   tr -d '\000' <"$f" | cmp -s - "$f" || falha "conteúdo binário" "$f"
-  # Chaves do Xbox 360 nunca entram no projeto (regra 1). Documentação (.md) pode citar o nome.
-  case "$f" in *.md|tools/verificar_publicacao.sh) ;; *)
+  # Chaves do Xbox 360 nunca entram no projeto (regra 1). Documentação (.md) pode citar o nome;
+  # tools/rpf.py só cita o caminho do arquivo local de onde lê a chave em tempo de execução.
+  case "$f" in *.md|tools/verificar_publicacao.sh|tools/rpf.py) ;; *)
     grep -qiE 'aes_key|xex[_ -]?key|retail[_ -]?key' "$f" 2>/dev/null && falha "menciona chave" "$f" ;;
   esac
   # Chave AES de 128 bits escrita em hexadecimal (32 dígitos seguidos) em arquivo que não é hash

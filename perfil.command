@@ -32,9 +32,10 @@ mkdir -p "$DIR"
 } > "$DIR/hardware.txt" 2>&1
 xcrun xctrace list instruments > "$DIR/instrumentos.txt" 2>&1
 
-# Instrumentos extras, só os que existirem neste Xcode
+# Instrumentos extras, só os que existirem neste Xcode. "Metal Application" e "GPU" ficaram de
+# fora: com eles o Instruments levou tanto tempo para salvar 5 min que a gravação se perdeu.
 EXTRA=()
-for i in "Thermal State" "Hitches" "Activity Monitor" "Metal Application" "GPU"; do
+for i in "Thermal State" "Hitches" "Activity Monitor"; do
   grep -qx "$i" "$DIR/instrumentos.txt" && EXTRA+=(--instrument "$i")
 done
 echo "Instrumentos extras: ${EXTRA[*]:-nenhum}" > "$DIR/record.log"
@@ -42,7 +43,7 @@ echo "Instrumentos extras: ${EXTRA[*]:-nenhum}" > "$DIR/record.log"
 # --- Amostrador de métricas a cada 2 s, enquanto o jogo estiver aberto ---
 amostrar() {
   local pid=""
-  for _ in {1..60}; do pid=$(pgrep -nf "MacOS/Liberty Recompiled"); [ -n "$pid" ] && break; sleep 1; done
+  for _ in {1..60}; do pid=$(ps -axo pid=,comm= | awk '/MacOS\/Liberty Recompiled$/ {p=$1} END {print p}'); [ -n "$pid" ] && break; sleep 1; done
   [ -z "$pid" ] && return
   echo "t_s,jogo_cpu_pct,jogo_mem_mb,jogo_threads,mem_livre_pct,swap_usado_mb,gpu_uso_pct,gpu_mem_mb,limite_cpu_pct,estado_termico" > "$DIR/metricas.csv"
   local t0=$SECONDS
@@ -64,11 +65,13 @@ amostrar() {
 amostrar &
 AMOSTRADOR=$!
 
+TRADUCAO=()
+[ -f local/traducao/saida/common.rpf ] && TRADUCAO+=(--gta4_text_override_dir="$PWD/local/traducao/saida")
 echo "Gravando ${TEMPO}s. O jogo vai abrir: jogue normalmente (dirigir, andar, trocar de área)."
 xcrun xctrace record --template 'Time Profiler' "${EXTRA[@]}" --time-limit "${TEMPO}s" \
   --output "$DIR/jogo.trace" --launch -- "$EXE" \
   --diagnostics --diagnostics_categories=logging --log_file="$DIR/rex.log" --log_level=info \
-  --gta4_multiplayer_backend=offline >> "$DIR/record.log" 2>&1
+  --gta4_multiplayer_backend=offline "${TRADUCAO[@]}" >> "$DIR/record.log" 2>&1
 echo "Gravação terminada (código $?). Exportando…"
 wait $AMOSTRADOR 2>/dev/null
 
