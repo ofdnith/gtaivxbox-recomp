@@ -144,8 +144,12 @@ baixar_tudo() {
 }
 
 aplicar() {  # aplicar <repo> <patch>  (idempotente)
-  if git -C "$1" apply --reverse --check "$2" 2>/dev/null; then echo "já aplicado: $(basename "$2")"
-  else git -C "$1" apply "$2" && echo "aplicado: $(basename "$2")"; fi
+  # Registro em <repo>/.patches-aplicados (SHA-1 de cada patch): patches empilhados no mesmo trecho
+  # (ex.: 0011 dentro do bloco do 0010) fazem a checagem reversa do anterior falhar depois.
+  local reg="$1/.patches-aplicados" sha; sha=$(git hash-object "$2")
+  if [ -f "$reg" ] && grep -qx "$sha $(basename "$2")" "$reg"; then echo "já aplicado: $(basename "$2")"
+  elif git -C "$1" apply --reverse --check "$2" 2>/dev/null; then echo "já aplicado: $(basename "$2")"; echo "$sha $(basename "$2")" >> "$reg"
+  else git -C "$1" apply "$2" && echo "aplicado: $(basename "$2")" && echo "$sha $(basename "$2")" >> "$reg"; fi
 }
 
 patches() {

@@ -197,3 +197,64 @@ regerado com as correções.
 - Patch 0010: "Graphics Preset → Ultra Low (Mac 8 GB)" no menu de vídeo. `build.command` OK (0001–0010).
 - Pendente: medir o Ultra Low; legendas (conferir opção "Legendas" no menu de áudio/tela); otimizar o
   custo por draw no renderizador Metal (perfil focado numa cena pesada).
+
+## 2026-11-06 (noite) · Otimização de desempenho, Fases 1 e 2
+
+**Diagnóstico** (perfil de 05/11 + código; relatório: https://claude.ai/artifact/2hVbhYCPmaH4XyhYX6hpo4):
+o FPS é limitado por um núcleo. A thread de renderização (`XThread9313`) passa de 80% de um núcleo
+jogando; 63% dela é a tradução para Metal (`SubmitTitleCommand`), ~37% é o renderizador do próprio jogo.
+O FPS cai com os draws (~6,7 µs por draw), não com a resolução. O último log (05/11) não tinha a
+Ultra Low ativa e usava TAA da MetalFX + geração de quadros.
+
+**Feito** (`build.command` OK às 22:11, app arm64 assinado; as quatro mudanças conferidas dentro do app)
+- Patch 0011: Ultra Low v2, **agora padrão**. Densidades 1,25 → 1,0, streaming 1,5 → 1,0, FXAA, sem
+  geração de quadros.
+- Patch 0012: linha `gta4-opcoes-graficas` ao abrir; linha `gta4-metal-tempo` a cada 60 quadros (FPS,
+  pior quadro, draws, passes, ms de submit/draw/encode, µs por draw). `tools/tempo_do_log.py` resume.
+- Patch 0013: QoS `user-interactive` na gravação do quadro e na `Main XThread` (núcleos P).
+- Patch 0014: arrays do `Draw` sem retain/release por objeto; `draw_keepalive` segura o que pode sair do
+  cache no meio do draw.
+- `tools/setup.sh`: registra os patches aplicados em `third_party/libertyrecomp/.patches-aplicados`
+  (o 0011 mexe no mesmo bloco do 0010 e quebrava a checagem reversa).
+
+**Não testado ainda:** a tela do Mac bloqueou antes do teste de fumaça; o jogo com estes patches ainda
+não foi aberto. Nada commitado: na VM do Mac o git não consegue apagar os próprios `.lock` sem permissão
+de exclusão (ver APRENDIZADOS).
+
+**Adiado com motivo**
+- `-mcpu=apple-m2`/ThinLTO: recompila o código gerado inteiro para ganho estimado de 0–2%.
+- Fase 3 (codificação Metal em outra thread): só depois de medir `encode-ms`. Se for menos de ~25% do
+  quadro, não compensa.
+
+**Teste de amanhã (≈10 min)**
+1. Abrir o `jogar.command`. No menu, conferir **Graphics Preset = Ultra Low** e **Save**.
+2. Carregar um save, andar 2 min parado numa rua cheia e 2 min dirigindo; fn+F2 mostra o FPS.
+3. Dizer se a imagem tem algo quebrado (textura errada, piscando, preta). O 0014 é o patch que pode
+   causar isso; se acontecer, o Claude remove o 0014 e recompila.
+4. Fechar com ⌘Q. O Claude roda `python3 tools/tempo_do_log.py local/logs/rex-<data>.log` e decide a
+  Fase 3 pelo `encode-ms`.
+
+## 2026-11-07 (manhã) · Teste das Fases 1–2, menu de predefinições e Fase 3
+
+**Teste do usuário (06:38, Ultra Low v2, 1440p de saída):** mediana de **54 FPS** (antes ~33), pior janela
+30, **3,4 µs por draw** (antes 6,7). `encode-ms` = 14% do quadro: abaixo do mínimo de 25% para a Fase 3.
+O usuário escolheu fazer as duas coisas: primeiro os 8,4 ms de preparo, depois a Fase 3.
+
+**Causa do "menu avançado não muda nada":** a predefinição era reaplicada a cada abertura, depois de
+ler o `native.toml`, e sobrescrevia o que se escolhia no menu. Além disso, várias opções (resolução,
+sombras, reflexos) só valem ao reabrir.
+
+**Feito** (`build.command` OK, compilou de primeira; jogo aberto nos dois modos, imagem idêntica)
+- Patch 0015: predefinições Ultra Low / Low / Medium / High / Custom; aplicam na hora; mexer à mão
+  vira Custom; abertura não sobrescreve mais.
+- Patch 0016: comparação de constantes só nos grupos sujos, cvar fora do laço por draw, vértices sem
+  ARC, memo de depth-stencil; contador `group-hits` no log.
+- Patch 0017: Fase 3 atrás de `gta4_metal_async_encode` (desligada; menu "Async Metal Encode";
+  `jogar-fase3.command` liga).
+- Prova (mesma cena, apartamento, 627 draws, vsync 60): síncrono submit 3,09 ms/quadro; Fase 3
+  2,80 ms (−9%), 0 draws síncronos, 0 erros novos.
+
+**Pendente**
+- Medir 0016 + Fase 3 numa rua cheia (o apartamento é leve e o vsync segura 60).
+- `Resolve source has no produced content` (65–75 por sessão) desde o build de 06/11; não aparecia em
+  05/11. Imagem sem defeito visível; investigar se vem do FXAA/Ultra Low ou do 0014.

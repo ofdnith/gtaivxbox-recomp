@@ -1,0 +1,137 @@
+--- a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
++++ b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
+@@ -163,6 +163,28 @@
+   REXLOG_INFO("Graphics preset: ultra_low applied (v2)");
+ }
+ 
++// Patch 0012: uma linha com as opções gráficas efetivas ao abrir (depois da predefinição), para
++// cada log dizer com que configuração o jogo rodou.
++void LogGraphicsSettings() {
++  static constexpr const char* kNames[] = {
++      "gta4_graphics_preset", "gta4_native_anti_aliasing", "gta4_metalfx_frame_generation",
++      "gta4_native_frame_generation", "gta4_native_upscaler", "gta4_temporal_upscaler_quality",
++      "gta4_present_mode", "gta4_frame_limit", "gta4_draw_distance_scale",
++      "gta4_shadow_distance_scale", "gta4_shadow_map_base_size", "gta4_drawable_reference_limit",
++      "gta4_reflection_resolution", "gta4_motion_blur", "gta4_modern_shaders",
++      "gta4_ped_density_scale", "gta4_traffic_density_scale", "gta4_parked_car_density_scale",
++      "gta4_scenario_ped_density_scale", "gta4_streaming_budget_scale",
++      "gta4_metal_texture_budget_mb"};
++  std::string line;
++  for (const char* name : kNames) {
++    if (!line.empty()) line += ' ';
++    line += std::string(name).substr(5);  // sem o prefixo "gta4_"
++    line += '=';
++    line += rex::cvar::GetFlagByName(name);
++  }
++  REXLOG_INFO("gta4-opcoes-graficas: {}", line);
++}
++
+ void ApplyLanguage() {
+   std::string language = REXCVAR_GET(gta4_language);
+   std::error_code ec;
+@@ -821,6 +843,7 @@
+ 
+ void GTA4App::OnPreSetup(rex::RuntimeConfig& config) {
+   ApplyGraphicsPreset();
++  LogGraphicsSettings();
+   rex::input::mnk::SetNativeControllerCompatibilityBindings(
+       gta4::input::KeyboardControllerBindings());
+   if (!config.graphics && config.gpu_plugin.empty()) {
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer_state.h
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer_state.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include "renderer.h"
++#include <mach/mach_time.h>
+ #include "resources.h"
+ #include "guest_state.h"
+ #include "../gta4_native/core/geometry.h"
+@@ -184,6 +185,15 @@
+   void FireInspect(id<MTLTexture>, std::string_view label, uint32_t handle, uint64_t draw);
+   void FireInspectTargets(const Targets&, std::string_view label);
+   bool FireDetailed() const;
++  // Patch 0012: tempo da thread de renderização (mach_absolute_time) por janela de 60 quadros.
++  struct FrameTiming {
++    uint64_t submit = 0, draw = 0, encode = 0, frames = 0;
++    uint64_t window_start = 0, last_present = 0, max_interval = 0, draws = 0, passes = 0;
++  } timing;
++  struct TimingScope {
++    uint64_t& sink; uint64_t start = mach_absolute_time();
++    ~TimingScope() { sink += mach_absolute_time() - start; }
++  };
+   FrameWorkQos frame_qos;
+   bool qos_announced = false;
+   std::vector<std::shared_ptr<SurfaceResource>> pending_clears;
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer.mm
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer.mm
+@@ -258,7 +258,9 @@
+   state_->diagnostic_texture_stage = UINT32_MAX;
+   state_->diagnostic_texture_handle = 0;
+   state_->fire_context = trace ? *trace : gta4_native::FireTraceContext{};
++  const uint64_t submit_start = mach_absolute_time();  // patch 0012
+   const bool ok = SubmitImpl(bytes, error);
++  state_->timing.submit += mach_absolute_time() - submit_start;
+   if (!ok) state_->TraceCommandFailure(bytes,error);
+   if (state_->sky_visibility) { state_->EndRender(); state_->sky_visibility=nil; }
+   if (!ok && state_->fire_active) gta4_native::FireTraceLog("metal-command-error",
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/draw.mm
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/draw.mm
+@@ -204,6 +204,7 @@
+ bool Renderer::State::Draw(const gta4_native::CommandHeader& header,std::span<const std::byte> bytes,
+     std::string& error) {
+   using namespace gta4_native;
++  TimingScope draw_timing{timing.draw};  // patch 0012
+   diagnostic_point="draw.guest-state";
+   uint32_t guest_device=0,type=0,first=0,count=0,up_stride=0,up_address=0,up_size=0,restart_value=0;
+   int32_t base_vertex=0;
+@@ -719,6 +720,7 @@
+   std::array<float,6> viewport{};
+   bool draw_encoded=false;
+   auto encode_draw=[&]() -> bool {
++  TimingScope encode_timing{timing.encode};  // patch 0012: parte que só fala com o Metal
+   diagnostic_point="draw.pipeline-complete";
+   if (!CompletePipeline(*pipeline, error)) return false;
+   FireBeforeDraw(targets,fixed,*pipeline,guest,type,count,base_vertex);
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/present.mm
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/present.mm
+@@ -5,6 +5,7 @@
+ #include <rex/logging.h>
+ 
+ #include <bit>
++#include <algorithm>
+ 
+ namespace rex::graphics::gta4_metal {
+ 
+@@ -159,6 +160,32 @@
+   modern.EndGuestFrame();
+   FireAdvance(present.submitted_frame);
+   fusion_cloud_ready = false;
++  {  // Patch 0012: FPS, pior quadro e custo da thread de renderização a cada 60 quadros.
++    const uint64_t now = mach_absolute_time();
++    if (!timing.window_start) {
++      timing.window_start = now; timing.draws = draws; timing.passes = render_passes_created;
++      timing.submit = timing.draw = timing.encode = 0;
++    } else {
++      if (timing.last_present) timing.max_interval = std::max(timing.max_interval, now - timing.last_present);
++      ++timing.frames;
++    }
++    timing.last_present = now;
++    if (timing.frames >= 60) {
++      mach_timebase_info_data_t base{}; mach_timebase_info(&base);
++      const auto ms = [&](uint64_t t) { return double(t) * base.numer / base.denom / 1e6; };
++      const double frames = double(timing.frames), wall = ms(now - timing.window_start);
++      const double window_draws = double(draws - timing.draws);
++      REXLOG_INFO("gta4-metal-tempo: frame={} fps={:.1f} quadro-ms={:.2f} pior-ms={:.2f} draws={:.0f} "
++          "passes={:.1f} submit-ms={:.2f} draw-ms={:.2f} encode-ms={:.2f} us-por-draw={:.2f}",
++          present.submitted_frame, frames * 1000.0 / wall, wall / frames, ms(timing.max_interval),
++          window_draws / frames, double(render_passes_created - timing.passes) / frames,
++          ms(timing.submit) / frames, ms(timing.draw) / frames, ms(timing.encode) / frames,
++          window_draws > 0 ? ms(timing.draw) * 1000.0 / window_draws : 0.0);
++      timing = FrameTiming{};
++      timing.window_start = now; timing.last_present = now;
++      timing.draws = draws; timing.passes = render_passes_created;
++    }
++  }
+   if (present.submitted_frame <= 3 || present.submitted_frame % 300 == 0) {
+     REXLOG_INFO("gta4-metal-constant-tracking frame={} skips={} audited={} mismatches={} fallback={}",
+         present.submitted_frame, guest_constant_skips, guest_constant_audits,

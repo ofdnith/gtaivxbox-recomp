@@ -1,0 +1,77 @@
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer_state.h
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer_state.h
+@@ -194,6 +194,9 @@
+     uint64_t& sink; uint64_t start = mach_absolute_time();
+     ~TimingScope() { sink += mach_absolute_time() - start; }
+   };
++  // Patch 0014: referências fortes só para o que pode sair do cache durante um draw (texturas
++  // preparadas na hora, imagens reconstruídas). Os arrays do Draw não retêm nada.
++  std::vector<id<MTLResource>> draw_keepalive;
+   FrameWorkQos frame_qos;
+   bool qos_announced = false;
+   std::vector<std::shared_ptr<SurfaceResource>> pending_clears;
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/draw.mm
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/draw.mm
+@@ -205,6 +205,7 @@
+     std::string& error) {
+   using namespace gta4_native;
+   TimingScope draw_timing{timing.draw};  // patch 0012
++  if(!draw_keepalive.empty()) draw_keepalive.clear();  // patch 0014: o draw anterior já foi codificado
+   diagnostic_point="draw.guest-state";
+   uint32_t guest_device=0,type=0,first=0,count=0,up_stride=0,up_address=0,up_size=0,restart_value=0;
+   int32_t base_vertex=0;
+@@ -461,8 +462,11 @@
+   std::array<std::array<uint64_t,kTextureStageCount>,5> heaps{};
+   for(size_t heap=0;heap<4;++heap) heaps[heap].fill(fallback_textures[heap].gpuResourceID._impl);
+   heaps[4].fill(fallback_sampler.gpuResourceID._impl);
+-  std::array<id<MTLResource>,kTextureStageCount+12> indirect{};
+-  std::array<id<MTLTexture>,kTextureStageCount> sampled_images{};
++  // Patch 0014: sem retain/release por elemento a cada draw (~4% da thread de renderização no
++  // perfil do M2 só no destrutor destes arrays). Quem é dono: ResourceStore (texturas e fallbacks)
++  // e draw_keepalive (o que pode ser liberado antes de o encoder reter).
++  std::array<id<MTLResource> __unsafe_unretained,kTextureStageCount+12> indirect{};
++  std::array<id<MTLTexture> __unsafe_unretained,kTextureStageCount> sampled_images{};
+   std::array<ModernTextureTrace, 3> postfx_trace_inputs{};
+   const bool trace_postfx = modern_diagnostics.enabled() && pipeline->has_pixel && SupportsSplitPostFx(pipeline->pixel.hash);
+   diagnostic_point="draw.textures";
+@@ -491,11 +495,16 @@
+     id<MTLTexture> image=nil;id<MTLSamplerState> sampler=nil;
+     if(prepared){resource=prepared->resource;image=prepared->image;sampler=prepared->sampler;}
+     else{
++      // Patch 0014: preparar uma textura pode despejar outras do cache, inclusive as já escolhidas
++      // para estágios anteriores deste draw; elas ficam vivas até o próximo draw.
++      for(uint32_t earlier=0;earlier<stage;++earlier)
++        if(sampled_images[earlier]) draw_keepalive.push_back(sampled_images[earlier]);
+       owner=PrepareTexture(handle,fetch,error);if(!owner)return false;
+       ProfileRead(owner,1);resource=owner.get();
+       image=resources.View(owner,fetch,error);sampler=resources.Sampler(fetch,error,resource);
+       if(!image||!sampler)return false;
+       if(cache_material_bindings)prepared=resources.RememberMaterialBinding(handle,fetch,owner,image,sampler);
++      draw_keepalive.push_back(image);  // patch 0014
+     }
+     // Reconstruct material detail at display resolution. Shadow/depth maps,
+     // reflection targets, LUTs, vertex texture fetches, UI and postfx retain
+@@ -555,6 +564,7 @@
+     const auto stage=composite_contract->scene_stage;
+     temporal.composite_shader=pixel->second.hash;temporal.composite_scene_stage=stage;
+     if(auto reconstructed=temporal.Resolve(commands,sampled_images[stage],temporal_error)){
++      draw_keepalive.push_back(reconstructed);  // patch 0014
+       sampled_images[stage]=reconstructed;heaps[0][stage]=reconstructed.gpuResourceID._impl;indirect[indirect_count++]=reconstructed;
+     }else{
+       // A failed allocation/encode must not silently expose a jittered scene.
+@@ -605,6 +615,7 @@
+     }
+     if (filtered) {
+       heaps[0][2] = filtered.gpuResourceID._impl;
++      draw_keepalive.push_back(filtered);  // patch 0014
+       indirect[indirect_count++] = filtered;
+       shared.split_postfx_applied = dof_applied ? 1.0f : 0.0f;
+     }
+@@ -901,6 +912,7 @@
+     temporal.composite_shader=pixel->second.hash;temporal.composite_scene_stage=stage;
+     auto reconstructed=temporal.Resolve(commands,filtered->image,error);
+     if(!reconstructed)return false;
++    draw_keepalive.push_back(reconstructed);  // patch 0014
+     sampled_images[stage]=reconstructed;
+     heaps[0][stage]=reconstructed.gpuResourceID._impl;
+     indirect[indirect_count++]=reconstructed;

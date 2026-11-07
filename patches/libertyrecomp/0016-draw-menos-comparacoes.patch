@@ -1,0 +1,165 @@
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/guest_constant_tracking.h
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/guest_constant_tracking.h
+@@ -7,18 +7,30 @@
+ // Dirty words 0/1 describe VS/PS float banks. Observe EVERY draw and clear,
+ // even if it is culled, empty, or rejected before an upload. Cached-list replay
+ // supplies full masks; mutable deferred-light effects require full snapshots.
++//
++// Patch 0016: além de "limpo/sujo", acumula QUAIS grupos de 64 bytes (4 registradores) ficaram
++// sujos desde a última cópia. A máscara do Xenos numera os grupos a partir do bit mais
++// significativo (bit 63 = grupo 0; PS ocupa os bits 63..8), como em
++// gta4_native/graphics_system.cpp (kVertexConstantDirtySpans/kPixelConstantDirtySpans).
++// Com isso o Upload compara só os grupos sujos, em vez dos 4 KB inteiros a cada draw.
+ class GuestConstantTracking {
+  public:
+   void Observe(uint32_t device, uint64_t vertex, uint64_t pixel, bool force) {
+     if (device != device_) { Reset(); device_ = device; }
+     if (vertex || force) clean_[0] = false;
+     if (pixel || force) clean_[1] = false;
++    pending_[0] |= vertex; pending_[1] |= pixel;
++    if (force) full_[0] = full_[1] = true;
+   }
+   bool Clean(size_t bank) const { return clean_[bank]; }
+-  void Copied(size_t bank) { clean_[bank] = true; }
+-  void Reset() { clean_.fill(false); }
++  // Grupos sujos desde a última cópia; 0 quando é preciso comparar o banco inteiro.
++  uint64_t PendingGroups(size_t bank) const { return full_[bank] ? 0 : pending_[bank]; }
++  void Copied(size_t bank) { clean_[bank] = true; pending_[bank] = 0; full_[bank] = false; }
++  void Reset() { clean_.fill(false); pending_.fill(0); full_.fill(true); }
+  private:
+   uint32_t device_ = 0;
+   std::array<bool, 2> clean_{};
++  std::array<uint64_t, 2> pending_{};
++  std::array<bool, 2> full_{true, true};
+ };
+ }  // namespace rex::graphics::gta4_metal
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer_state.h
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer_state.h
+@@ -76,6 +76,10 @@
+   bool track_guest_constants = true, audit_guest_constants = false;
+   bool guest_constant_tracking_failed = false;
+   uint64_t guest_constant_skips = 0, guest_constant_audits = 0, guest_constant_mismatches = 0;
++  uint64_t guest_constant_group_hits = 0;  // patch 0016
++  bool prepare_textures = true;            // patch 0016: lido uma vez por lote, não por draw
++  std::array<uint64_t,16> last_depth_words{};  // patch 0016: memo do último depth-stencil
++  id<MTLDepthStencilState> last_depth_state = nil;
+   uint64_t constant_last_hits = 0, constant_hash_hits = 0, constant_upload_bytes = 0;
+   uint64_t skipped_pixel_constant_banks=0;
+   std::shared_ptr<ui::metal::MetalContext> context;
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer.mm
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer.mm
+@@ -8,6 +8,7 @@
+ #include <dispatch/dispatch.h>
+ #include <algorithm>
+ #include <atomic>
++#include <bit>
+ #include <cstring>
+ #include <fstream>
+ 
+@@ -162,6 +163,7 @@
+   cache_constant_sources = rex::cvar::Query<bool>("gta4_metal_cache_constant_sources");
+   cache_material_bindings=rex::cvar::Query<bool>("gta4_metal_cache_material_bindings");
+   track_guest_constants = rex::cvar::Query<bool>("gta4_metal_track_guest_constants");
++  prepare_textures = rex::cvar::Query<bool>("gta4_metal_prepare_textures");  // patch 0016
+   audit_guest_constants = rex::cvar::Query<bool>("gta4_metal_audit_guest_constants");
+   guest_constants.Reset();
+   cache_encoder_state = rex::cvar::Query<bool>("gta4_metal_cache_encoder_state");
+@@ -227,6 +229,23 @@
+     ++guest_constant_mismatches;
+     REXLOG_ERROR("gta4-metal-constant-audit: unreported change bank={} draw={}; using exact snapshots", guest_bank, draws);
+   }
++  // Patch 0016: com a máscara de grupos sujos, basta comparar esses grupos. É o caso comum: o
++  // jogo marca o banco como sujo, mas os valores não mudaram (75 M de 95 M uploads no perfil).
++  if (tracked && bank->upload && bank->size == bytes.size() && bank->source_view &&
++      !audit_guest_constants) {
++    if (const uint64_t groups = guest_constants.PendingGroups(guest_bank)) {
++      bool equal = true;
++      for (uint64_t m = groups; m; m &= m - 1) {
++        const size_t offset = size_t(63u - uint32_t(std::countr_zero(m))) * 64u;
++        if (offset + 64u > bytes.size() ||
++            std::memcmp(bank->source_view + offset, bytes.data() + offset, 64u)) { equal = false; break; }
++      }
++      if (equal) {
++        ++constant_last_hits; ++guest_constant_group_hits;
++        guest_constants.Copied(guest_bank); return bank->upload;
++      }
++    }
++  }
+   if (bank && bank->upload && bank->size == bytes.size() &&
+       !std::memcmp(bank->source_view, bytes.data(), bytes.size())) {++constant_last_hits; if (tracked) guest_constants.Copied(guest_bank); return bank->upload;}
+   const auto remember = [&](ui::metal::UploadSlice upload,const uint8_t* source) {
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/present.mm
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/present.mm
+@@ -187,9 +187,9 @@
+     }
+   }
+   if (present.submitted_frame <= 3 || present.submitted_frame % 300 == 0) {
+-    REXLOG_INFO("gta4-metal-constant-tracking frame={} skips={} audited={} mismatches={} fallback={}",
++    REXLOG_INFO("gta4-metal-constant-tracking frame={} skips={} audited={} mismatches={} fallback={} group-hits={}",
+         present.submitted_frame, guest_constant_skips, guest_constant_audits,
+-        guest_constant_mismatches, guest_constant_tracking_failed);
++        guest_constant_mismatches, guest_constant_tracking_failed, guest_constant_group_hits);
+     REXLOG_INFO("gta4-metal-pipeline-lookup frame={} lookups={} memo-hits={} compiled={} ready={} waited={}",
+         present.submitted_frame, pipeline_lookups, pipeline_lookup_hits,
+         pipeline_creations, pipeline_ready, pipeline_waits);
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/draw.mm
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/draw.mm
+@@ -269,7 +269,7 @@
+   // Start all independent texture misses before pipeline and geometry work.
+   // SetTexture provides earlier lookahead; this also covers unchanged bindings
+   // whose backing was dirtied and any direct guest state updates.
+-  if (rex::cvar::Query<bool>("gta4_metal_prepare_textures")) {
++  if (prepare_textures) {  // patch 0016: era uma busca de cvar (com trava) a cada draw
+     const auto vertex = shaders.find(vertex_shader);
+     const uint32_t used = (vertex != shaders.end() ? vertex->second.used_texture_mask : 0) |
+         (pixel != shaders.end() ? pixel->second.used_texture_mask : 0);
+@@ -410,7 +410,9 @@
+     indices=upload.buffer; index_offset=upload.offset; indexed=true; index32=true;
+     count=uint32_t(converted_indices.size()); first=0;
+   }
+-  std::array<id<MTLBuffer>,kVertexStreamCount> vertices{};
++  // Patch 0016: sem ARC por elemento; buffers do cache ficam em draw_keepalive (podem ser
++  // despejados por outro VertexBuffer deste mesmo draw); o de upload pertence ao quadro.
++  std::array<id<MTLBuffer> __unsafe_unretained,kVertexStreamCount> vertices{};
+   std::array<NSUInteger,kVertexStreamCount> offsets{};
+   if(up) {
+     if(up_size>4u*1024u*1024u || !up_stride || uint64_t(up_stride)*count>up_size) {
+@@ -454,7 +456,9 @@
+       if(!pipeline->strides[i]) continue;
+       const uint32_t handle=GuestWord(guest,12452+i*sizeof(uint32_t));
+       if(!handle) {error="Active vertex stream has no guest backing"; return false;}
+-      vertices[i]=resources.VertexBuffer(handle,vdecl->second,pipeline->vertex,i,streams[i].offset,pipeline->strides[i],error);
++      id<MTLBuffer> stream_buffer=resources.VertexBuffer(handle,vdecl->second,pipeline->vertex,i,streams[i].offset,pipeline->strides[i],error);
++      if(stream_buffer) draw_keepalive.push_back(stream_buffer);  // patch 0016
++      vertices[i]=stream_buffer;
+       offsets[i]=streams[i].offset;
+       if(!vertices[i]) return false;
+     }
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/pipelines.mm
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/pipelines.mm
+@@ -267,7 +267,14 @@
+     key.words[14]=fixed.two_sided_stencil?fixed.back_stencil_mask:fixed.stencil_mask;
+     key.words[15]=fixed.two_sided_stencil?fixed.back_stencil_write_mask:fixed.stencil_write_mask;
+   }
+-  if(auto found=depth_states.find(key);found!=depth_states.end()) return found->second;
++  // Patch 0016: a chave tem 512 bytes (hash XXH3 a cada draw); o depth-stencil só usa 16 palavras
++  // e quase sempre repete o do draw anterior.
++  if(last_depth_state&&std::equal(last_depth_words.begin(),last_depth_words.end(),key.words.begin()))
++    return last_depth_state;
++  if(auto found=depth_states.find(key);found!=depth_states.end()) {
++    std::copy_n(key.words.begin(),last_depth_words.size(),last_depth_words.begin());
++    last_depth_state=found->second; return found->second;
++  }
+   auto descriptor=[MTLDepthStencilDescriptor new];
+   descriptor.depthCompareFunction=MTLCompareFunction(key.words[1]);
+   descriptor.depthWriteEnabled=key.words[2];
+@@ -286,6 +293,8 @@
+   auto state=[context->device newDepthStencilStateWithDescriptor:descriptor];
+   if(!state) {error="Metal depth/stencil state creation failed"; return nil;}
+   if(depth_states.size()>=1024) depth_states.erase(depth_states.begin());
+-  depth_states.emplace(key,state); return state;
++  depth_states.emplace(key,state);
++  std::copy_n(key.words.begin(),last_depth_words.size(),last_depth_words.begin());
++  last_depth_state=state; return state;  // patch 0016
+ }
+ }  // namespace rex::graphics::gta4_metal

@@ -1,0 +1,377 @@
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer_state.h
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer_state.h
+@@ -11,6 +11,7 @@
+ #include "modern_sky_probe.h"
+ #include "temporal/live.h"
+ #include "frame_work_qos.h"
++#include "deferred_encoder.h"
+ #include "encoder_bindings.h"
+ #include "constant_upload_cache.h"
+ #include "guest_constant_tracking.h"
+@@ -230,5 +231,46 @@
+   id<MTLRenderPipelineState> Utility(const char*,MTLPixelFormat,MTLPixelFormat,uint32_t,std::string&);
+   bool CopyColor(id<MTLTexture>,id<MTLTexture>,std::string&);
+   gta4_native::RenderPhase Phase() const {return phases.phase();}
++
++  // Patch 0017 (Fase 3): tudo o que um draw comum passa ao encoder, já calculado na thread do
++  // jogo. Ponteiros sem retenção apontam para o que o ResourceStore, o anel de uploads do quadro
++  // ou draw_keepalive mantêm vivos até a próxima entrada do Renderer, que espera o trabalhador.
++  struct DeferredDraw {
++    id<MTLRenderCommandEncoder> render = nil;
++    id<MTLRenderPipelineState> pipeline = nil;
++    id<MTLDepthStencilState> depth = nil;
++    id<MTLBuffer> default_vertex = nil, arguments = nil, index_buffer = nil;
++    std::array<id<MTLBuffer> __unsafe_unretained, gta4_native::kVertexStreamCount> vertices{};
++    std::array<NSUInteger, gta4_native::kVertexStreamCount> offsets{};
++    std::array<NSUInteger, 5> argument_offsets{};
++    std::array<uint64_t, 3> push{}, prior{};
++    bool temporal_variant = false;
++    temporal::DrawParameters temporal_parameters{};
++    std::array<id<MTLResource> __unsafe_unretained, 2> previous{};
++    std::array<id<MTLResource> __unsafe_unretained, gta4_native::kTextureStageCount + 12> indirect{};
++    size_t indirect_count = 0;
++    id<MTLBuffer> cloud_mask = nil;
++    id<MTLResource> tone_lut = nil;
++    std::array<id<MTLResource> __unsafe_unretained, 3> constants{};
++    MTLCullMode cull = MTLCullModeNone;
++    MTLWinding winding = MTLWindingClockwise;
++    MTLTriangleFillMode fill = MTLTriangleFillModeFill;
++    MTLDepthClipMode clip = MTLDepthClipModeClip;
++    uint32_t stencil_front = 0, stencil_back = 0;
++    std::array<float, 4> blend{};
++    MTLViewport viewport{};
++    MTLScissorRect scissor{};
++    float bias_constant = 0, bias_slope = 0;
++    MTLPrimitiveType primitive = MTLPrimitiveTypeTriangle;
++    bool indexed = false, index32 = false;
++    NSUInteger count = 0, first = 0, index_offset = 0;
++    NSInteger base_vertex = 0;
++  };
++  bool async_encode = false;
++  uint64_t async_draws = 0, sync_draws_while_async = 0;
++  DeferredDraw deferred_draw;
++  void EmitDeferredDraw();
++  // Último membro: é destruído primeiro, antes de qualquer coisa que o trabalhador usa.
++  DeferredEncoder deferred;
+ };
+ }  // namespace rex::graphics::gta4_metal
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer.mm
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer.mm
+@@ -22,6 +22,8 @@
+ REXCVAR_DEFINE_BOOL(gta4_metal_cache_pipeline_lookup, true, "GPU", "Reuse recent exact pipeline keys before the full cache lookup");
+ REXCVAR_DEFINE_BOOL(gta4_metal_cache_encoder_state, true, "GPU", "Reuse unchanged state in one Metal encoder");
+ REXCVAR_DEFINE_BOOL(gta4_metal_foreground_qos, true, "GPU", "Bound recording work to foreground QoS");
++REXCVAR_DEFINE_BOOL(gta4_metal_async_encode, false, "GPU",
++                    "Encode ordinary draws on a separate thread (patch 0017, experimental)");
+ REXCVAR_DEFINE_BOOL(gta4_metal_fold_full_clears, true, "GPU", "Fold full clears into the next attachment use");
+ REXCVAR_DEFINE_BOOL(gta4_metal_async_pipelines, true, "GPU", "Overlap title pipeline creation with draw resource preparation");
+ REXCVAR_DEFINE_BOOL(gta4_metal_prepare_textures, true, "GPU", "Decode owned texture snapshots on bounded workers");
+@@ -45,7 +47,10 @@
+        rex::cvar::Query<uint32_t>("gta4_native_frames_in_flight")) {}
+ Renderer::Renderer(std::shared_ptr<ui::metal::MetalContext> context,memory::Memory* memory,ui::Presenter* presenter)
+     :state_(std::make_unique<State>(std::move(context),memory,presenter)) {}
+-Renderer::~Renderer() {std::string error; if(!Finish(error)) REXLOG_ERROR("gta4-metal: shutdown: {}",error);}
++Renderer::~Renderer() {
++  std::string error; if(!Finish(error)) REXLOG_ERROR("gta4-metal: shutdown: {}",error);
++  state_->deferred.Stop();  // patch 0017
++}
+ 
+ bool Renderer::Initialize(std::string& error,const std::filesystem::path& directory) {
+   @autoreleasepool {
+@@ -164,6 +169,11 @@
+   cache_material_bindings=rex::cvar::Query<bool>("gta4_metal_cache_material_bindings");
+   track_guest_constants = rex::cvar::Query<bool>("gta4_metal_track_guest_constants");
+   prepare_textures = rex::cvar::Query<bool>("gta4_metal_prepare_textures");  // patch 0016
++  async_encode = rex::cvar::Query<bool>("gta4_metal_async_encode");          // patch 0017
++  if (async_encode && !deferred.running()) {
++    deferred.Start([this] { EmitDeferredDraw(); });
++    REXLOG_INFO("gta4-metal-async-encode: thread de codificação iniciada");
++  }
+   audit_guest_constants = rex::cvar::Query<bool>("gta4_metal_audit_guest_constants");
+   guest_constants.Reset();
+   cache_encoder_state = rex::cvar::Query<bool>("gta4_metal_cache_encoder_state");
+@@ -272,6 +282,7 @@
+ 
+ bool Renderer::Submit(std::span<const std::byte> bytes,std::string& error,
+     const gta4_native::FireTraceContext* trace) {
++  state_->deferred.Drain();  // patch 0017: o draw anterior termina antes de mexer em qualquer estado
+   ++state_->diagnostic_command;
+   state_->diagnostic_point = "submit";
+   state_->diagnostic_texture_stage = UINT32_MAX;
+@@ -539,6 +550,7 @@
+ 
+ bool Renderer::Execute(std::span<const std::byte> bytes,std::span<std::byte> output,std::string& error) {
+   using namespace gta4_native;
++  state_->deferred.Drain();  // patch 0017
+   error.clear();
+   if(!state_->ready || bytes.size()<sizeof(CommandHeader)) {error="Renderer unavailable or short command"; return false;}
+   const auto header=Command<CommandHeader>(bytes);
+@@ -561,6 +573,7 @@
+   error="Invalid synchronous command/result contract"; return false;
+ }
+ Renderer::Statistics Renderer::statistics() const {
++  state_->deferred.Drain();  // patch 0017
+   return {state_->pipeline_creations, state_->declaration_definitions,
+           state_->declaration_reuses, state_->draws, state_->pipelines.size(), state_->render_passes_created,
+           state_->clear_load_folds, state_->clear_materializations,
+@@ -571,7 +584,7 @@
+           state_->pipeline_lookups, state_->pipeline_lookup_hits,state_->skipped_pixel_constant_banks,
+           state_->resources.material_statistics().hits,state_->resources.material_statistics().misses,state_->resolve_image_exchanges};
+ }
+-bool Renderer::Finish(std::string& error) {return state_->Flush(true,error);}
++bool Renderer::Finish(std::string& error) {state_->deferred.Drain(); return state_->Flush(true,error);}
+ void Renderer::State::FinishScopeProfile() {
+   if(!scope_profile.active()) return;
+   REXLOG_INFO("gta4-metal-profile-scope recording={} scope={} width={} height={} entries={} draws={} overflow={}",
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/draw.mm
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/draw.mm
+@@ -802,6 +802,60 @@
+     }
+   }
+   diagnostic_point="draw.encode";
++  // Patch 0017 (Fase 3): draw comum com a thread de codificação ligada. Tudo o que o caminho
++  // síncrono pode recusar é conferido aqui, antes de publicar; o trabalhador só faz as chamadas
++  // ao encoder, na mesma ordem do caminho síncrono abaixo.
++  if(async_encode&&!fire_active&&!profile_enabled&&!trace_sky&&!sky_capture&&
++     !modern_diagnostics.enabled()&&!stock_composite_filter&&!composite_draw){
++    const auto cull=DecodeNativeCullRasterState(fixed.cull_mode);
++    if(!cull.valid() || !fixed.depth_bias_representable) {error="Unsupported raster or depth bias state"; return false;}
++    const float scale_x=float(targets.width)/targets.logical_width,scale_y=float(targets.height)/targets.logical_height;
++    for(size_t i=0;i<viewport.size();++i) {viewport[i]=std::bit_cast<float>(fixed.viewport_bits[i]); if(!std::isfinite(viewport[i])) {error="Nonfinite viewport"; return false;}}
++    if(viewport[2]<=0 || viewport[3]<=0) return true;
++    const uint32_t left=uint32_t(std::floor(std::clamp(fixed.scissor[0],0,int(targets.logical_width))*scale_x));
++    const uint32_t top=uint32_t(std::floor(std::clamp(fixed.scissor[1],0,int(targets.logical_height))*scale_y));
++    const uint32_t right=std::min(targets.width,uint32_t(std::ceil(std::clamp(fixed.scissor[2],0,int(targets.logical_width))*scale_x)));
++    const uint32_t bottom=std::min(targets.height,uint32_t(std::ceil(std::clamp(fixed.scissor[3],0,int(targets.logical_height))*scale_y)));
++    if(right<=left || bottom<=top) return true;
++    auto& d=deferred_draw; d=DeferredDraw{};
++    d.render=render; d.pipeline=pipeline->state; d.depth=depth_state; d.default_vertex=default_vertex;
++    for(size_t i=0;i<vertices.size();++i){d.vertices[i]=vertices[i]; d.offsets[i]=offsets[i];}
++    d.arguments=heap_upload.buffer;
++    for(size_t i=0;i<d.argument_offsets.size();++i) d.argument_offsets[i]=heap_upload.offset+i*sizeof(heaps[0]);
++    d.push={vertex_constants.gpu_address,pixel_constants.gpu_address,shared_constants.gpu_address};
++    d.temporal_variant=pipeline->temporal_variant;
++    if(d.temporal_variant){
++      d.temporal_parameters=temporal_parameters;
++      d.prior={previous_vertex?previous_vertex.gpu_address:d.push[0],d.push[1],previous_shared?previous_shared.gpu_address:d.push[2]};
++      if(previous_vertex){d.previous[0]=previous_vertex.buffer; d.previous[1]=previous_shared.buffer;}
++    }
++    std::copy_n(indirect.begin(),indirect_count,d.indirect.begin()); d.indirect_count=indirect_count;
++    if(shared.modern_effects.cloud_mask_address) d.cloud_mask=fusion_cloud_mask;
++    if(shared.modern_effects.tone_lut_address) d.tone_lut=fusion_tone_lut;
++    d.constants={vertex_constants.buffer,pixel_constants.buffer,shared_constants.buffer};
++    d.cull=cull.cull_face==NativeCullFace::kFront?MTLCullModeFront:cull.cull_face==NativeCullFace::kBack?MTLCullModeBack:MTLCullModeNone;
++    d.winding=cull.front_face_clockwise?MTLWindingClockwise:MTLWindingCounterClockwise;
++    d.fill=fixed.polygon_mode==uint32_t(NativePolygonMode::kLine)?MTLTriangleFillModeLines:MTLTriangleFillModeFill;
++    const bool async_depth_clamp=ShouldEnableNativeDepthClampForDraw(fixed.depth_clamp_enable,Phase()==RenderPhase::kLightSetup,
++        {fixed.depth_enable,fixed.depth_write_enable,fixed.stencil_enable,fixed.two_sided_stencil,fixed.cull_mode,
++         bool(targets.color_mask & requested_colors),fixed.stencil_depth_fail,fixed.stencil_pass,fixed.stencil_write_mask,
++         fixed.ccw_stencil_depth_fail,fixed.ccw_stencil_pass,fixed.back_stencil_write_mask});
++    d.clip=async_depth_clamp?MTLDepthClipModeClamp:MTLDepthClipModeClip;
++    d.stencil_front=fixed.stencil_reference;
++    d.stencil_back=fixed.two_sided_stencil?fixed.back_stencil_reference:fixed.stencil_reference;
++    d.blend={fixed.blend_constants[0],fixed.blend_constants[1],fixed.blend_constants[2],fixed.blend_constants[3]};
++    d.viewport=MTLViewport{viewport[0]*scale_x,viewport[1]*scale_y,viewport[2]*scale_x,viewport[3]*scale_y,
++        std::clamp(double(viewport[4]),0.0,1.0),std::clamp(double(viewport[5]),0.0,1.0)};
++    d.scissor=MTLScissorRect{left,top,right-left,bottom-top};
++    d.bias_constant=fixed.depth_bias_enable?std::bit_cast<float>(fixed.depth_bias_bits):0;
++    d.bias_slope=fixed.depth_bias_enable?std::bit_cast<float>(fixed.slope_scaled_depth_bias_bits)*std::max(scale_x,scale_y):0;
++    d.primitive=primitive; d.indexed=indexed; d.index32=index32; d.count=count; d.first=first;
++    d.index_buffer=indices; d.index_offset=index_offset; d.base_vertex=base_vertex;
++    deferred.Push(); ++async_draws;
++    draw_encoded=true;
++    return true;
++  }
++  if(async_encode) ++sync_draws_while_async;
+   bindings.Pipeline(render,pipeline->state); bindings.Depth(render,depth_state);
+   bindings.Vertex(render,default_vertex,0,30);
+   for(size_t i=0;i<vertices.size();++i) if(vertices[i]) bindings.Vertex(render,vertices[i],offsets[i],9+i);
+@@ -1021,4 +1075,37 @@
+   FireAfterDraw(targets);
+   ++draws; ++frame_draws; return true;
+ }
++// Patch 0017: roda na thread gta4-metal-encode, com o renderizador parado (ver deferred_encoder.h).
++void Renderer::State::EmitDeferredDraw() {
++  auto& d=deferred_draw;
++  const id<MTLRenderCommandEncoder> render_encoder=d.render;
++  bindings.Pipeline(render_encoder,d.pipeline); bindings.Depth(render_encoder,d.depth);
++  bindings.Vertex(render_encoder,d.default_vertex,0,30);
++  for(size_t i=0;i<d.vertices.size();++i) if(d.vertices[i]) bindings.Vertex(render_encoder,d.vertices[i],d.offsets[i],9+i);
++  bindings.Arguments(render_encoder,d.arguments,d.argument_offsets);
++  bindings.Push(render_encoder,d.push);
++  if(d.temporal_variant){
++    [render_encoder setVertexBytes:&d.temporal_parameters length:sizeof(d.temporal_parameters) atIndex:6];
++    [render_encoder setFragmentBytes:&d.temporal_parameters length:sizeof(d.temporal_parameters) atIndex:6];
++    [render_encoder setVertexBytes:d.prior.data() length:sizeof(d.prior) atIndex:7];
++    if(d.previous[0]) bindings.ReadResources(render_encoder,d.previous.data(),d.previous.size());
++  }
++  bindings.ReadResources(render_encoder,d.indirect.data(),d.indirect_count);
++  if(d.cloud_mask) [render_encoder useResource:d.cloud_mask usage:MTLResourceUsageWrite stages:MTLRenderStageFragment];
++  if(d.tone_lut){const id<MTLResource> lut_resource=d.tone_lut; bindings.ReadResources(render_encoder,&lut_resource,1);}
++  bindings.ReadResources(render_encoder,d.constants.data(),d.constants.size());
++  bindings.Cull(render_encoder,d.cull);
++  bindings.Winding(render_encoder,d.winding);
++  bindings.Fill(render_encoder,d.fill);
++  bindings.Clip(render_encoder,d.clip);
++  bindings.Stencil(render_encoder,d.stencil_front,d.stencil_back);
++  bindings.Blend(render_encoder,d.blend[0],d.blend[1],d.blend[2],d.blend[3]);
++  bindings.Viewport(render_encoder,d.viewport);
++  bindings.Scissor(render_encoder,d.scissor);
++  bindings.Bias(render_encoder,d.bias_constant,d.bias_slope,0);
++  if(d.indexed) [render_encoder drawIndexedPrimitives:d.primitive indexCount:d.count
++      indexType:d.index32?MTLIndexTypeUInt32:MTLIndexTypeUInt16 indexBuffer:d.index_buffer
++      indexBufferOffset:d.index_offset instanceCount:1 baseVertex:d.base_vertex baseInstance:0];
++  else [render_encoder drawPrimitives:d.primitive vertexStart:d.first vertexCount:d.count];
++}
+ }  // namespace rex::graphics::gta4_metal
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/present.mm
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/present.mm
+@@ -190,6 +190,9 @@
+     REXLOG_INFO("gta4-metal-constant-tracking frame={} skips={} audited={} mismatches={} fallback={} group-hits={}",
+         present.submitted_frame, guest_constant_skips, guest_constant_audits,
+         guest_constant_mismatches, guest_constant_tracking_failed, guest_constant_group_hits);
++    if (async_encode || async_draws)  // patch 0017
++      REXLOG_INFO("gta4-metal-async-encode frame={} async-draws={} sync-draws={} executed={} sleeps={}",
++          present.submitted_frame, async_draws, sync_draws_while_async, deferred.executed(), deferred.sleeps());
+     REXLOG_INFO("gta4-metal-pipeline-lookup frame={} lookups={} memo-hits={} compiled={} ready={} waited={}",
+         present.submitted_frame, pipeline_lookups, pipeline_lookup_hits,
+         pipeline_creations, pipeline_ready, pipeline_waits);
+--- a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_frontend_hooks.cpp
++++ b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_frontend_hooks.cpp
+@@ -213,6 +213,7 @@
+   kLowPreset,     // patch 0015
+   kMediumPreset,
+   kHighPreset,
++  kAsyncEncodeLabel,  // patch 0017
+   kCount,
+ };
+ 
+@@ -467,6 +468,9 @@
+             kToggleChoices.data(), kToggleChoices.size()},
+     Setting{"LR_MODSHADER", TextId::kModernShadersLabel, "gta4_modern_shaders",
+             kToggleChoices.data(), kToggleChoices.size()},
++    // Patch 0017 (Fase 3, experimental): vale a partir do próximo lote de comandos, sem reabrir.
++    Setting{"LR_ASYNC", TextId::kAsyncEncodeLabel, "gta4_metal_async_encode",
++            kToggleChoices.data(), kToggleChoices.size()},
+     Setting{"LR_MOTION", TextId::kMotionControlsLabel, "gta4_motion_enabled",
+             kToggleChoices.data(), kToggleChoices.size()},
+     Setting{"LR_MOUSE_AIM", TextId::kMouseAimLabel, "gta4_mouse_aim_toggle",
+@@ -620,6 +624,7 @@
+     "Low",
+     "Medium",
+     "High",
++    "Async Metal Encode",
+ };
+ 
+ struct NativePageState {
+--- /dev/null
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/deferred_encoder.h
+@@ -0,0 +1,108 @@
++#pragma once
++// Patch 0017 (Fase 3): as chamadas Metal de um draw comum saem da thread do jogo.
++//
++// Contrato:
++// - Uma vaga só. Renderer::Submit (e toda outra entrada do Renderer) chama Drain() antes de
++//   tocar em qualquer estado; o draw rápido grava a vaga e chama Push() no fim. Assim o
++//   trabalhador só roda enquanto o renderizador está parado, devolvendo o controle ao código do
++//   jogo, e nunca ao mesmo tempo que outra parte do renderizador.
++// - O trabalhador espera girando enquanto há draws seguidos (a entrega custa ~100 ns, contra
++//   ~5–10 µs de uma condition variable, e há ~3.000 draws por quadro). Depois de 200 µs sem
++//   trabalho (menus, telas de carregamento) ele dorme.
++// - Desligado (gta4_metal_async_encode=false) nada disso roda: a thread nem é criada.
++#include <pthread.h>
++#include <pthread/qos.h>
++#include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <functional>
++#include <mutex>
++#include <thread>
++
++namespace rex::graphics::gta4_metal {
++
++class DeferredEncoder {
++ public:
++  DeferredEncoder() = default;
++  DeferredEncoder(const DeferredEncoder&) = delete;
++  DeferredEncoder& operator=(const DeferredEncoder&) = delete;
++  ~DeferredEncoder() { Stop(); }
++
++  void Start(std::function<void()> work) {
++    if (thread_.joinable()) return;
++    work_ = std::move(work);
++    stop_ = false;
++    thread_ = std::thread([this] { Run(); });
++  }
++  void Stop() {
++    if (!thread_.joinable()) return;
++    Drain();
++    {
++      std::lock_guard lock(mutex_);
++      stop_ = true;
++    }
++    cv_.notify_one();
++    thread_.join();
++  }
++  bool running() const { return thread_.joinable(); }
++
++  // A vaga já foi gravada pelo chamador; publica e acorda o trabalhador se ele dormiu.
++  void Push() {
++    pending_.store(true, std::memory_order_seq_cst);
++    if (sleeping_.load(std::memory_order_seq_cst)) {
++      std::lock_guard lock(mutex_);
++      cv_.notify_one();
++    }
++  }
++  // Espera o draw publicado terminar de ser codificado.
++  void Drain() const {
++    while (pending_.load(std::memory_order_acquire)) {
++#if defined(__aarch64__)
++      __asm__ __volatile__("yield");
++#endif
++    }
++  }
++  uint64_t executed() const { return executed_.load(std::memory_order_relaxed); }
++  uint64_t sleeps() const { return sleeps_.load(std::memory_order_relaxed); }
++
++ private:
++  void Run() {
++    pthread_setname_np("gta4-metal-encode");
++    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
++    using Clock = std::chrono::steady_clock;
++    auto idle_since = Clock::now();
++    for (;;) {
++      if (pending_.load(std::memory_order_acquire)) {
++        @autoreleasepool { work_(); }
++        executed_.fetch_add(1, std::memory_order_relaxed);
++        pending_.store(false, std::memory_order_release);
++        idle_since = Clock::now();
++        continue;
++      }
++      if (Clock::now() - idle_since < std::chrono::microseconds(200)) {
++#if defined(__aarch64__)
++        __asm__ __volatile__("yield");
++#endif
++        continue;
++      }
++      std::unique_lock lock(mutex_);
++      sleeping_.store(true, std::memory_order_seq_cst);
++      sleeps_.fetch_add(1, std::memory_order_relaxed);
++      cv_.wait(lock, [&] { return stop_ || pending_.load(std::memory_order_seq_cst); });
++      sleeping_.store(false, std::memory_order_seq_cst);
++      if (stop_ && !pending_.load(std::memory_order_acquire)) return;
++      idle_since = Clock::now();
++    }
++  }
++
++  std::function<void()> work_;
++  std::thread thread_;
++  std::mutex mutex_;
++  std::condition_variable cv_;
++  bool stop_ = false;
++  std::atomic<bool> pending_{false};
++  std::atomic<bool> sleeping_{false};
++  std::atomic<uint64_t> executed_{0}, sleeps_{0};
++};
++
++}  // namespace rex::graphics::gta4_metal

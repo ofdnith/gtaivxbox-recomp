@@ -1,0 +1,270 @@
+--- a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
++++ b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
+@@ -1,6 +1,7 @@
+ #include "gta4_app.h"
+ #include "gta4_present_mode_policy.h"
+ #include "gta4_streaming_hooks.h"
++#include "gta4_graphics_presets.h"
+ 
+ #include <array>
+ #include <atomic>
+@@ -109,14 +110,14 @@
+ REXCVAR_DEFINE_STRING(gta4_text_override_dir, "", "GTA IV/Language",
+                       "Folder with translated common.rpf and update_<language>.gxt; empty = off");
+ 
+-// Predefinição "Ultra Low" (patch 0010) para o MacBook Air de 8 GB. No Mac o gargalo é a CPU
+-// (cada draw custa no thread de renderização), não a resolução: corta o que multiplica draws
+-// (distância de visão e de sombra acima do console, reflexos) e efeitos de pós-processamento.
+-// Aplicada ao abrir o jogo, antes de o renderizador ler as opções.
++// Predefinição gráfica (patches 0010, 0011 e 0015). Tabela e regras em gta4_graphics_presets.h.
+ REXCVAR_DEFINE_STRING(gta4_graphics_preset, "ultra_low", "GTA IV/Graphics",
+-                      "Graphics preset applied at launch: custom or ultra_low")
+-    .allowed({"custom", "ultra_low"})
+-    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
++                      "Graphics preset: custom, ultra_low, low, medium or high")
++    .allowed({"custom", "ultra_low", "low", "medium", "high"});
++// Qual predefinição já foi gravada nas opções. Evita reaplicar na abertura por cima do que a
++// pessoa escolheu no menu (era o que acontecia antes do 0015).
++REXCVAR_DEFINE_STRING(gta4_graphics_preset_applied, "", "GTA IV/Graphics/Internal",
++                      "Last graphics preset whose values were written to the settings");
+ 
+ // Idioma (patch 0009). "portugues" usa a tradução embutida no app
+ // (Contents/Resources/traducao), que ocupa o lugar do italiano no jogo.
+@@ -134,40 +135,27 @@
+ }
+ 
+ void ApplyGraphicsPreset() {
+-  if (REXCVAR_GET(gta4_graphics_preset) != "ultra_low") return;
+-  static constexpr std::pair<const char*, const char*> kUltraLow[] = {
+-      {"gta4_draw_distance_scale", "1.0"},      // distância do console (padrão do LR: 3,0)
+-      {"gta4_shadow_distance_scale", "1.0"},    // sombras até onde o console vai (padrão: 2,0)
+-      {"gta4_shadow_map_base_size", "256"},
+-      {"gta4_drawable_reference_limit", "13000"},
+-      {"gta4_reflection_resolution", "original"},
+-      {"gta4_reflection_aa", "off"},
+-      {"gta4_motion_blur", "false"},
+-      {"gta4_modern_shaders", "false"},
+-      {"gta4_texture_filtering", "bilinear"},
+-      {"gta4_anisotropic_filtering", "1x"},
+-      // Ultra Low v2 (patch 0011): o LibertyRecomp vem com densidades e streaming acima do
+-      // console (1,25× e 1,5×); mais pedestres e carros = mais draws e mais memória.
+-      {"gta4_ped_density_scale", "1.0"},
+-      {"gta4_scenario_ped_density_scale", "1.0"},
+-      {"gta4_traffic_density_scale", "1.0"},
+-      {"gta4_parked_car_density_scale", "1.0"},
+-      {"gta4_streaming_budget_scale", "1.0"},
+-      // FXAA no lugar do TAA da MetalFX: sem histórico temporal nem passe de reconstrução na GPU,
+-      // que no M2 já fica perto de 100%. A geração de quadros exige TAA e sai junto.
+-      {"gta4_native_anti_aliasing", "fxaa"},
+-      {"gta4_metalfx_frame_generation", "false"},
+-      {"gta4_native_frame_generation", "off"},
+-  };
+-  for (const auto& [name, value] : kUltraLow) rex::cvar::SetFlagByName(name, value);
+-  REXLOG_INFO("Graphics preset: ultra_low applied (v2)");
++  const std::string preset = REXCVAR_GET(gta4_graphics_preset);
++  const int index = gta4::graphics_preset::Index(preset);
++  if (index < 0) {
++    REXLOG_INFO("Graphics preset: custom (opções salvas valem)");
++    return;
++  }
++  if (REXCVAR_GET(gta4_graphics_preset_applied) == preset) {
++    REXLOG_INFO("Graphics preset: {} já aplicada antes; opções salvas valem", preset);
++    return;
++  }
++  for (const auto& value : gta4::graphics_preset::kValues)
++    rex::cvar::SetFlagByName(value.cvar, value.by_preset[static_cast<size_t>(index)]);
++  rex::cvar::SetFlagByName("gta4_graphics_preset_applied", preset);
++  REXLOG_INFO("Graphics preset: {} aplicada (primeira vez)", preset);
+ }
+ 
+ // Patch 0012: uma linha com as opções gráficas efetivas ao abrir (depois da predefinição), para
+ // cada log dizer com que configuração o jogo rodou.
+ void LogGraphicsSettings() {
+   static constexpr const char* kNames[] = {
+-      "gta4_graphics_preset", "gta4_native_anti_aliasing", "gta4_metalfx_frame_generation",
++      "gta4_graphics_preset", "gta4_graphics_preset_applied", "gta4_native_anti_aliasing", "gta4_metalfx_frame_generation",
+       "gta4_native_frame_generation", "gta4_native_upscaler", "gta4_temporal_upscaler_quality",
+       "gta4_present_mode", "gta4_frame_limit", "gta4_draw_distance_scale",
+       "gta4_shadow_distance_scale", "gta4_shadow_map_base_size", "gta4_drawable_reference_limit",
+--- a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_frontend_hooks.cpp
++++ b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_frontend_hooks.cpp
+@@ -28,6 +28,7 @@
+ 
+ #include "gta4_frontend_menu_policy.h"
+ #include "gta4_draw_distance_policy.h"
++#include "gta4_graphics_presets.h"
+ #include "gta4_init.h"
+ #include "gta4_touch_coordinator.h"
+ #include "input/context_touch_controls.h"
+@@ -209,6 +210,9 @@
+   kGraphicsPresetLabel,  // patch 0010
+   kCustomPreset,
+   kUltraLowPreset,
++  kLowPreset,     // patch 0015
++  kMediumPreset,
++  kHighPreset,
+   kCount,
+ };
+ 
+@@ -409,6 +413,9 @@
+ constexpr std::array kPresetChoices = {
+     Choice{"custom", TextId::kCustomPreset},
+     Choice{"ultra_low", TextId::kUltraLowPreset},
++    Choice{"low", TextId::kLowPreset},
++    Choice{"medium", TextId::kMediumPreset},
++    Choice{"high", TextId::kHighPreset},
+ };
+ constexpr std::array kSettings = {
+     Setting{"LR_RENDERER", TextId::kRendererLabel, "gpu_plugin", kRendererChoices.data(),
+@@ -420,7 +427,7 @@
+     Setting{"LR_ASPECT", TextId::kAspectLabel, "gta4_aspect_ratio", kAspectChoices.data(),
+             kAspectChoices.size(), true},
+     Setting{"LR_PRESET", TextId::kGraphicsPresetLabel, "gta4_graphics_preset",
+-            kPresetChoices.data(), kPresetChoices.size(), true},
++            kPresetChoices.data(), kPresetChoices.size(), false},  // 0015: aplica na hora
+     Setting{"LR_DRAW_DIST", TextId::kDrawDistanceLabel, "gta4_draw_distance_scale", nullptr,
+             gta4::draw_distance::kSliderPositions, false, SettingBinding::kDrawDistanceSlider},
+     Setting{"LR_HDR", TextId::kHdrLabel, "gta4_native_hdr_mode", kHdrChoices.data(),
+@@ -609,7 +616,10 @@
+     "DLSS 2x",
+     "Graphics Preset",
+     "Custom",
+-    "Ultra Low (Mac 8 GB)",
++    "Ultra Low",
++    "Low",
++    "Medium",
++    "High",
+ };
+ 
+ struct NativePageState {
+@@ -1581,6 +1591,42 @@
+               selected_row);
+ }
+ 
++// Patch 0015: escolher uma predefinição grava os valores dela; mudar à mão uma opção da tabela
++// passa a predefinição para "custom". Sem isso o menu mostrava uma predefinição que não batia com
++// as opções, e a abertura do jogo reaplicava a predefinição por cima de tudo.
++void ApplyPresetFromMenu(std::string_view preset) {
++  const int index = gta4::graphics_preset::Index(preset);
++  if (index < 0) {
++    rex::cvar::SetFlagByName("gta4_graphics_preset_applied", "custom");
++    return;
++  }
++  uint32_t applied = 0, rejected = 0;
++  for (const auto& value : gta4::graphics_preset::kValues) {
++    const std::string_view wanted = value.by_preset[static_cast<size_t>(index)];
++    bool ok;
++    if (value.cvar == "gta4_native_anti_aliasing") {
++      ok = rex::graphics::gta4_native::SetConfiguredAntiAliasingMode(wanted) !=
++           rex::graphics::gta4_native::AntiAliasingApplyResult::kRejected;
++    } else {
++      ok = rex::cvar::SetFlagByName(value.cvar, wanted);
++    }
++    ok ? ++applied : ++rejected;
++    if (!ok) REXLOG_WARN("GTA IV graphics preset {}: rejected {}={}", preset, value.cvar, wanted);
++  }
++  rex::cvar::SetFlagByName("gta4_graphics_preset_applied", preset);
++  REXLOG_INFO("GTA4MenuTrace seq={} point=preset-applied preset={} applied={} rejected={}",
++              ++g_menu_trace_sequence, preset, applied, rejected);
++}
++
++void MarkPresetCustom(std::string_view changed_cvar) {
++  if (!gta4::graphics_preset::Controls(changed_cvar)) return;
++  if (rex::cvar::GetFlagByName("gta4_graphics_preset") == "custom") return;
++  rex::cvar::SetFlagByName("gta4_graphics_preset", "custom");
++  rex::cvar::SetFlagByName("gta4_graphics_preset_applied", "custom");
++  REXLOG_INFO("GTA4MenuTrace seq={} point=preset-custom changed={}", ++g_menu_trace_sequence,
++              changed_cvar);
++}
++
+ void ChangeSetting(const Setting& source, int32_t delta) {
+   const Setting setting = ResolveSetting(source);
+   if (delta == 0 || setting.binding == SettingBinding::kTouchLayoutEditor) {
+@@ -1602,6 +1648,7 @@
+         "direction={} apply=live",
+         ++g_menu_trace_sequence, setting.key, setting.cvar, previous,
+         CurrentDrawDistanceScale(), delta);
++    MarkPresetCustom(setting.cvar);  // patch 0015
+     return;
+   }
+   const std::string old_value = CurrentSettingValue(setting);
+@@ -1712,6 +1759,9 @@
+       "direction={} apply={}",
+       ++g_menu_trace_sequence, setting.key, setting.cvar, old_value, applied_value, delta,
+       restart_required ? "restart" : "live");
++  // Patch 0015
++  if (setting.cvar == "gta4_graphics_preset") ApplyPresetFromMenu(applied_value);
++  else MarkPresetCustom(setting.cvar);
+ }
+ 
+ void SaveGraphicsSettings() {
+--- /dev/null
++++ b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_graphics_presets.h
+@@ -0,0 +1,67 @@
++#ifndef GTA4_GRAPHICS_PRESETS_H_
++#define GTA4_GRAPHICS_PRESETS_H_
++
++// Predefinições gráficas (patch 0015). Uma tabela só, usada na abertura do jogo (gta4_app.cpp) e
++// no menu avançado de vídeo (gta4_frontend_hooks.cpp).
++//
++// Regras:
++// - Escolher uma predefinição no menu grava os valores dela nas opções na hora; as opções que o
++//   renderizador lê ao vivo mudam no mesmo instante, e o resto vale ao reabrir o jogo.
++// - Mudar à mão qualquer opção da tabela troca a predefinição para "custom".
++// - Na abertura, a predefinição só é aplicada se ainda não foi (gta4_graphics_preset_applied).
++//   Antes do 0015 ela era reaplicada sempre e apagava o que a pessoa tinha escolhido no menu.
++//
++// No MacBook Air M2 o FPS cai com o número de draws (CPU), não com a resolução: as colunas
++// mudam sobretudo distância de visão e de sombra, densidade de população e streaming.
++
++#include <array>
++#include <cstddef>
++#include <string_view>
++
++namespace gta4::graphics_preset {
++
++inline constexpr std::array<std::string_view, 4> kNames = {"ultra_low", "low", "medium", "high"};
++
++struct Value {
++  std::string_view cvar;
++  std::array<std::string_view, 4> by_preset;  // ultra_low, low, medium, high
++};
++
++inline constexpr std::array kValues = {
++    Value{"gta4_draw_distance_scale", {"1.0", "1.2", "1.6", "2.2"}},
++    Value{"gta4_shadow_distance_scale", {"1.0", "1.0", "1.5", "2.0"}},
++    Value{"gta4_shadow_map_base_size", {"256", "256", "512", "512"}},
++    Value{"gta4_drawable_reference_limit", {"13000", "15000", "20000", "20000"}},
++    Value{"gta4_reflection_resolution", {"original", "original", "original", "1080p"}},
++    Value{"gta4_reflection_aa", {"off", "off", "original", "original"}},
++    Value{"gta4_motion_blur", {"false", "false", "true", "true"}},
++    Value{"gta4_modern_shaders", {"false", "false", "false", "true"}},
++    Value{"gta4_texture_filtering", {"bilinear", "trilinear", "trilinear", "trilinear"}},
++    Value{"gta4_anisotropic_filtering", {"1x", "2x", "4x", "8x"}},
++    Value{"gta4_ped_density_scale", {"1.0", "1.0", "1.0", "1.25"}},
++    Value{"gta4_scenario_ped_density_scale", {"1.0", "1.0", "1.0", "1.25"}},
++    Value{"gta4_traffic_density_scale", {"1.0", "1.0", "1.0", "1.25"}},
++    Value{"gta4_parked_car_density_scale", {"1.0", "1.0", "1.0", "1.25"}},
++    Value{"gta4_streaming_budget_scale", {"1.0", "1.0", "1.25", "1.5"}},
++    // TAA cobra trabalho extra por draw na CPU; nenhuma predefinição o usa.
++    Value{"gta4_native_anti_aliasing", {"fxaa", "fxaa", "smaa", "smaa"}},
++    Value{"gta4_metalfx_frame_generation", {"false", "false", "false", "false"}},
++    Value{"gta4_native_frame_generation", {"off", "off", "off", "off"}},
++};
++
++// -1 para "custom" ou nome desconhecido.
++inline int Index(std::string_view name) {
++  for (std::size_t i = 0; i < kNames.size(); ++i)
++    if (kNames[i] == name) return static_cast<int>(i);
++  return -1;
++}
++
++inline bool Controls(std::string_view cvar) {
++  for (const auto& value : kValues)
++    if (value.cvar == cvar) return true;
++  return false;
++}
++
++}  // namespace gta4::graphics_preset
++
++#endif  // GTA4_GRAPHICS_PRESETS_H_

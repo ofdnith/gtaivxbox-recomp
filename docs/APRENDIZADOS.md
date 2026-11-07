@@ -131,3 +131,39 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   (`Renderer::State::Draw`: comparação/cópia de buffers, hash de constantes, chamadas Objective-C), sem
   um ponto único quente. O que mais multiplica draws: `gta4_draw_distance_scale` (padrão 3,0) e
   `gta4_shadow_distance_scale` (padrão 2,0, fora do menu) → patch 0010.
+
+## 2026-11-06 · Desempenho
+
+- **Onde vai a thread de renderização (perfil de 05/11, 65.918 amostras):** 63% em
+  `Gta4MetalGraphicsSystem::SubmitTitleCommand` (50% só em `Renderer::State::Draw`), ~37% no renderizador
+  do jogo recompilado. Folhas: 31,6% código do jogo, 28% plugin Metal, 10,8% `memcmp`/`memmove`,
+  10,1% ARC do Objective-C, 8,6% driver AGX. `std::array<id<…>>` destruídos a cada draw: ~3%.
+- **Folhas de sistema dentro do `Draw` (Metal, objc, libc) = 26% da thread.** É o teto do que a Fase 3
+  (codificar em outra thread) pode tirar; a leitura da memória do jogo não sai da thread.
+- **Os `.trace` exportados guardam os símbolos do jogo** (`sub_8…`, `__imp__…`): não é preciso dSYM para
+  ver as rotinas. `local/analise/pilhas.py` agrega pilhas por thread a partir do `tabela-time-profile.xml`.
+- **Patches empilhados no mesmo trecho:** depois de aplicar o 0011 (dentro do bloco criado pelo 0010),
+  `git apply --reverse --check` do 0010 falha e o `setup.sh` tentaria reaplicar. Agora há um registro por
+  SHA-1 em `third_party/libertyrecomp/.patches-aplicados`.
+- **`setup.sh` compila o `librexruntime`** (alvo `rexglue`); o `build.sh` só refaz o alvo `LibertyRecomp`.
+  Mudança no SDK fora do plugin Metal entra pelo `setup.sh`, que o `build.command` já roda antes.
+- **Tela bloqueada no Mac:** o Finder deixa tirar captura, mas recusa cliques e teclas. Abrir o jogo de
+  noite sem o usuário não funciona; o teste de fumaça fica para quando a tela estiver desbloqueada.
+- **Seleção no Finder pelo controle remoto:** clicar numa linha muda só a seleção de acessibilidade;
+  `Arquivo → Abrir` age sobre a seleção real. Usar setas (↑/↓) para mover a seleção real.
+- **Git na VM do Mac sem permissão de exclusão** deixa `.git/*.lock` e trava os comandos seguintes. Sem
+  essa permissão, não commitar pela VM.
+
+## 2026-11-07 · Menu e Fase 3
+
+- **Predefinição aplicada no `OnPreSetup` vem depois de `Loaded config: native.toml`:** forçar
+  valores ali apaga as escolhas salvas no menu. Guardar qual predefinição já foi aplicada
+  (`gta4_graphics_preset_applied`) e só aplicar quando muda.
+- **Máscara de constantes sujas do Xenos:** VS na palavra 0, PS na palavra 1 (bits 63..8); cada bit
+  = 4 registradores = 64 bytes, numerados do bit mais significativo. Documentado em
+  `gta4_native/graphics_system.cpp` (`kVertexConstantDirtySpans`).
+- **Fase 3 com uma vaga só:** como toda entrada do `Renderer` espera o trabalhador, nunca há dois
+  draws pendentes e não é preciso fila. A entrega precisa ser por espera girando: ~3.000 draws por
+  quadro × ~5 µs de condition variable comeriam o ganho todo.
+- **Finder pelo controle remoto, de novo:** a seleção real só muda com ↑/↓; clicar só muda a de
+  acessibilidade.

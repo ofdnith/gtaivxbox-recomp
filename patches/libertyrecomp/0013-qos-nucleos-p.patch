@@ -1,0 +1,53 @@
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/frame_work_qos.h
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/frame_work_qos.h
+@@ -17,7 +17,9 @@
+   bool Begin(bool enabled) {
+     if (!enabled) { End(); return false; }
+     if (override_) return true;
+-    override_ = pthread_override_qos_class_start_np(pthread_self(), QOS_CLASS_USER_INITIATED, 0);
++    // Patch 0013: user-interactive (antes user-initiated). Esta thread é o gargalo do quadro no
++    // MacBook Air; com QoS menor o macOS ainda a move para os núcleos E em parte do tempo.
++    override_ = pthread_override_qos_class_start_np(pthread_self(), QOS_CLASS_USER_INTERACTIVE, 0);
+     if (override_) ++begun_; else ++failed_;
+     return override_ != nullptr;
+   }
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer.mm
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer.mm
+@@ -124,7 +124,7 @@
+   const bool qos_active = frame_qos.Begin(presenter && rex::cvar::Query<bool>("gta4_metal_foreground_qos"));
+   if (!qos_announced && presenter) {
+     qos_announced = true;
+-    REXLOG_INFO("gta4-metal-qos: requested=user-initiated override={} guest-priority-unchanged=true", qos_active);
++    REXLOG_INFO("gta4-metal-qos: requested=user-interactive override={} guest-priority-unchanged=true", qos_active);
+   }
+   frame=frames.Begin(error); if(!frame) {frame_qos.End(); return false;}
+   if (!profile_origin_ns) profile_origin_ns = ui::FramePacerNowNs();
+--- a/glue/rexglue-sdk-main/src/system/xthread.cpp
++++ b/glue/rexglue-sdk-main/src/system/xthread.cpp
+@@ -13,6 +13,10 @@
+ #include <atomic>
+ #include <cstring>
+ #include <thread>
++#if defined(__APPLE__)
++#include <pthread.h>
++#include <pthread/qos.h>
++#endif
+ 
+ #include <fmt/format.h>
+ 
+@@ -573,6 +577,15 @@
+   REXSYS_NOISY_DEBUG("Execute thid {} (handle={:08X}, '{}', native={:08X})", thread_id_, handle(),
+                      thread_name_, thread_->system_id());
+ 
++#if defined(__APPLE__)
++  // Patch 0013: a lógica principal do jogo fica nos núcleos P. No perfil do MacBook Air, 20% do
++  // tempo da Main XThread corria nos núcleos E (QoS padrão).
++  if (thread_name_.rfind("Main XThread", 0) == 0) {
++    const int qos_result = pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
++    REXSYS_INFO("XThread QoS: '{}' user-interactive result={}", thread_name_, qos_result);
++  }
++#endif
++
+   // Let the kernel know we are starting.
+   kernel_state_->OnThreadExecute(this);
+ 
