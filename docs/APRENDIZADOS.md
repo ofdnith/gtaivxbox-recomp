@@ -167,3 +167,8 @@ Armadilhas encontradas. Uma entrada por armadilha: o que acontece, por quê, o q
   quadro × ~5 µs de condition variable comeriam o ganho todo.
 - **Finder pelo controle remoto, de novo:** a seleção real só muda com ↑/↓; clicar só muda a de
   acessibilidade.
+- **`SaveConfig` grava só opções registradas e diferentes do padrão.** Opções de plugins carregados
+  depois (o Metal) ficam pendentes até o registro: gravar no `OnPreSetup` apagaria do `native.toml` o
+  que o plugin ainda não leu. Gravar no `OnPostSetup`.
+- **Padrão novo não alcança quem já tem `native.toml`:** valores salvos vencem o padrão do código.
+  Para mudar o padrão de uma máquina existente é preciso migração com versão (`gta4_graphics_defaults_version`).

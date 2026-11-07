@@ -1,0 +1,107 @@
+--- a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_graphics_presets.h
++++ b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_graphics_presets.h
+@@ -28,7 +28,12 @@
+ };
+ 
+ inline constexpr std::array kValues = {
+-    Value{"gta4_draw_distance_scale", {"1.0", "1.2", "1.6", "2.2"}},
++    // Patch 0018: Ultra Low mira 60 FPS; Low (padrão do MacBook Air M2), Medium e High miram 30
++    // travados. Low usa distância 1,4: a 2,0 o jogo passou de ~3.400 para ~4.800 draws e caiu para
++    // 28 FPS quando o Air esquentou (logs de 07/11).
++    Value{"gta4_frame_limit", {"60", "30", "30", "30"}},
++    Value{"gta4_present_mode", {"vsync", "vsync", "vsync", "vsync"}},
++    Value{"gta4_draw_distance_scale", {"1.0", "1.4", "1.6", "2.2"}},
+     Value{"gta4_shadow_distance_scale", {"1.0", "1.0", "1.5", "2.0"}},
+     Value{"gta4_shadow_map_base_size", {"256", "256", "512", "512"}},
+     Value{"gta4_drawable_reference_limit", {"13000", "15000", "20000", "20000"}},
+--- a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
++++ b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
+@@ -111,9 +111,13 @@
+                       "Folder with translated common.rpf and update_<language>.gxt; empty = off");
+ 
+ // Predefinição gráfica (patches 0010, 0011 e 0015). Tabela e regras em gta4_graphics_presets.h.
+-REXCVAR_DEFINE_STRING(gta4_graphics_preset, "ultra_low", "GTA IV/Graphics",
++REXCVAR_DEFINE_STRING(gta4_graphics_preset, "low", "GTA IV/Graphics",
+                       "Graphics preset: custom, ultra_low, low, medium or high")
+     .allowed({"custom", "ultra_low", "low", "medium", "high"});
++// Patch 0018: versão do padrão do MacBook Air. Configurações salvas antes dela passam uma vez para
++// a predefinição Low (30 FPS) com a Fase 3 ligada, e o resultado é gravado no native.toml.
++REXCVAR_DEFINE_UINT32(gta4_graphics_defaults_version, 0, "GTA IV/Graphics/Internal",
++                      "Version of the default graphics settings already applied");
+ // Qual predefinição já foi gravada nas opções. Evita reaplicar na abertura por cima do que a
+ // pessoa escolheu no menu (era o que acontecia antes do 0015).
+ REXCVAR_DEFINE_STRING(gta4_graphics_preset_applied, "", "GTA IV/Graphics/Internal",
+@@ -134,6 +138,19 @@
+   return rex::filesystem::GetExecutableFolder().parent_path() / "Resources" / "traducao";
+ }
+ 
++constexpr uint32_t kGraphicsDefaultsVersion = 1;
++bool g_graphics_defaults_migrated = false;
++
++// Patch 0018: roda antes de ApplyGraphicsPreset, com o native.toml já lido.
++void MigrateGraphicsDefaults() {
++  if (REXCVAR_GET(gta4_graphics_defaults_version) >= kGraphicsDefaultsVersion) return;
++  rex::cvar::SetFlagByName("gta4_graphics_preset", "low");
++  rex::cvar::SetFlagByName("gta4_graphics_preset_applied", "");
++  rex::cvar::SetFlagByName("gta4_graphics_defaults_version", std::to_string(kGraphicsDefaultsVersion));
++  g_graphics_defaults_migrated = true;
++  REXLOG_INFO("Graphics defaults v{}: predefinição Low (30 FPS) para o MacBook Air", kGraphicsDefaultsVersion);
++}
++
+ void ApplyGraphicsPreset() {
+   const std::string preset = REXCVAR_GET(gta4_graphics_preset);
+   const int index = gta4::graphics_preset::Index(preset);
+@@ -830,6 +847,7 @@
+ }
+ 
+ void GTA4App::OnPreSetup(rex::RuntimeConfig& config) {
++  MigrateGraphicsDefaults();  // patch 0018
+   ApplyGraphicsPreset();
+   LogGraphicsSettings();
+   rex::input::mnk::SetNativeControllerCompatibilityBindings(
+@@ -969,6 +987,15 @@
+         runtime()->kernel_state()->live_compatibility());
+   }
+   gta4::frontend_menu::SetConfigPath(native_config_path_);
++  // Patch 0018: só aqui o plugin Metal já registrou suas opções; gravar antes perderia as que ele
++  // leu do native.toml (o SaveConfig escreve apenas opções registradas).
++  if (g_graphics_defaults_migrated) {
++    const bool async_ok = rex::cvar::SetFlagByName("gta4_metal_async_encode", "true");
++    const bool saved = rex::cvar::SaveConfig(native_config_path_);
++    REXLOG_INFO("Graphics defaults: Fase 3 {} ; native.toml {}", async_ok ? "ligada" : "indisponível",
++                saved ? "gravado" : "NÃO gravado");
++    g_graphics_defaults_migrated = false;
++  }
+   auto* kernel_state = runtime()->kernel_state();
+   auto* live = kernel_state->live_compatibility();
+   kernel_state->content_manager()->SetMarketplacePackageAllowlist(std::nullopt);
+--- a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_frontend_hooks.cpp
++++ b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_frontend_hooks.cpp
+@@ -620,10 +620,10 @@
+     "DLSS 2x",
+     "Graphics Preset",
+     "Custom",
+-    "Ultra Low",
+-    "Low",
+-    "Medium",
+-    "High",
++    "Ultra Low (60 FPS)",
++    "Low (30 FPS)",
++    "Medium (30 FPS)",
++    "High (30 FPS)",
+     "Async Metal Encode",
+ };
+ 
+--- a/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer.mm
++++ b/glue/rexglue-sdk-main/src/graphics/gta4_metal/renderer.mm
+@@ -22,8 +22,8 @@
+ REXCVAR_DEFINE_BOOL(gta4_metal_cache_pipeline_lookup, true, "GPU", "Reuse recent exact pipeline keys before the full cache lookup");
+ REXCVAR_DEFINE_BOOL(gta4_metal_cache_encoder_state, true, "GPU", "Reuse unchanged state in one Metal encoder");
+ REXCVAR_DEFINE_BOOL(gta4_metal_foreground_qos, true, "GPU", "Bound recording work to foreground QoS");
+-REXCVAR_DEFINE_BOOL(gta4_metal_async_encode, false, "GPU",
+-                    "Encode ordinary draws on a separate thread (patch 0017, experimental)");
++REXCVAR_DEFINE_BOOL(gta4_metal_async_encode, true, "GPU",
++                    "Encode ordinary draws on a separate thread (patches 0017/0018)");
+ REXCVAR_DEFINE_BOOL(gta4_metal_fold_full_clears, true, "GPU", "Fold full clears into the next attachment use");
+ REXCVAR_DEFINE_BOOL(gta4_metal_async_pipelines, true, "GPU", "Overlap title pipeline creation with draw resource preparation");
+ REXCVAR_DEFINE_BOOL(gta4_metal_prepare_textures, true, "GPU", "Decode owned texture snapshots on bounded workers");

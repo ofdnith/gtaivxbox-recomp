@@ -258,3 +258,17 @@ sombras, reflexos) só valem ao reabrir.
 - Medir 0016 + Fase 3 numa rua cheia (o apartamento é leve e o vsync segura 60).
 - `Resolve source has no produced content` (65–75 por sessão) desde o build de 06/11; não aparecia em
   05/11. Imagem sem defeito visível; investigar se vem do FXAA/Ultra Low ou do 0014.
+
+## 2026-11-07 (manhã) · Avaliação no jogo e padrão do MacBook Air
+
+**Sessões do usuário (08:59 e 09:03, 0016 + Fase 3):** com a mesma Ultra Low, 2,33 µs por draw (antes
+3,44), FPS dos 10% piores momentos 45,6 (antes 39,7), cenas de 3.500–4.500 draws 51,9 FPS (antes 45).
+Com distância 2,0, ~4.800 draws e 41 FPS; depois o custo por draw subiu sozinho até 3,9 µs e o FPS caiu
+para 28: quase certamente o Air reduzindo a velocidade por calor (não medido; o `jogar.command` não
+grava temperatura). Fase 3: 71 milhões de draws codificados na thread, 0 no caminho síncrono, sem falha.
+
+**Feito:** patch 0018, padrão Low (30 FPS) com Fase 3; Ultra Low a 60 FPS; migração única das
+configurações salvas. `build.command` OK.
+
+**Pendente:** abrir o jogo e conferir no log `Graphics defaults v1` e `native.toml gravado`; medir
+20 min com o `perfil.command` (temperatura).
