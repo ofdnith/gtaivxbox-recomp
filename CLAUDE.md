@@ -5,7 +5,7 @@ Transformar o disco de GTA IV (Xbox 360) do mantenedor num `GTA IV.app` nativo p
 M2, por recompilação estática, sem emulação de CPU. Uso pessoal e não comercial. Modelo: o
 projeto ndspkblack (github.com/ofdnith/ndspkblack). Marcos M0–M7 no plano
 (https://claude.ai/artifact/FjPw7RaWLqVEuBK4grxsrn): trabalhe sempre no primeiro marco ainda não
-provado. No início de cada sessão leia `LEIA-ME.md`, `PROGRESSO.md`, `docs/BASES.md` e
+provado. No início de cada sessão leia `README.md`, `PROGRESSO.md`, `docs/BASES.md` e
 `docs/APRENDIZADOS.md`.
 
 ## Regras inegociáveis
